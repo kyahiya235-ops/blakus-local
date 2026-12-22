@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+secrets/
+node_modules/
+.vercel/
+data/out/
+data/pretend-sheet.json
+SUBMISSION/
+*.zip
+*.log
+
+# private notes, they stay on this computer
+PROGRESS.md
+runlog.jsonl
+docs/Study_Guide.md
+docs/Video_Script.md
+docs/Message_to_lecturer.txt

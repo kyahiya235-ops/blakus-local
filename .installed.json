@@ -1,0 +1,85 @@
+{
+  "agency": "Blakus Local",
+  "timezone": "Europe/Riga",
+  "format": "https://github.com/markfulton/ai-employees",
+  "employees": [
+    {
+      "id": "project-manager",
+      "name": "Ilze",
+      "role": "Project Manager",
+      "folder": "employees/project-manager",
+      "routine": "daily-check",
+      "schedule": "daily, step 8 of 8",
+      "isProjectManager": true
+    },
+    {
+      "id": "opening-scout",
+      "name": "Juris",
+      "role": "Opening Scout",
+      "folder": "employees/opening-scout",
+      "routine": "find-leads",
+      "schedule": "daily, step 1 of 8",
+      "isProjectManager": false
+    },
+    {
+      "id": "presence-checker",
+      "name": "Anna",
+      "role": "Presence Checker",
+      "folder": "employees/presence-checker",
+      "routine": "check-presence",
+      "schedule": "daily, step 2 of 8",
+      "isProjectManager": false
+    },
+    {
+      "id": "calendar-planner",
+      "name": "Kārlis",
+      "role": "Calendar Planner",
+      "folder": "employees/calendar-planner",
+      "routine": "plan-calendar",
+      "schedule": "daily, step 3 of 8",
+      "isProjectManager": false
+    },
+    {
+      "id": "content-writer",
+      "name": "Elīna",
+      "role": "Content Writer",
+      "folder": "employees/content-writer",
+      "routine": "write-texts",
+      "schedule": "daily, step 4 of 8",
+      "isProjectManager": false
+    },
+    {
+      "id": "offer-maker",
+      "name": "Roberts",
+      "role": "Offer Maker",
+      "folder": "employees/offer-maker",
+      "routine": "draft-offers",
+      "schedule": "daily, step 5 of 8",
+      "isProjectManager": false
+    },
+    {
+      "id": "quality-guard",
+      "name": "Dace",
+      "role": "Quality Guard",
+      "folder": "employees/quality-guard",
+      "routine": "check-drafts",
+      "schedule": "daily, step 6 of 8",
+      "isProjectManager": false
+    },
+    {
+      "id": "results-analyst",
+      "name": "Oskars",
+      "role": "Results Analyst",
+      "folder": "employees/results-analyst",
+      "routine": "report-results",
+      "schedule": "daily, step 7 of 8",
+      "isProjectManager": false
+    }
+  ],
+  "bridges": {
+    "sheets": "lib/sheet.js + apps-script/Code.gs",
+    "email": "lib/email.js + sendReport() in apps-script/Code.gs",
+    "dashboard": "api/state.js + dashboard/",
+    "chat": "lib/chat.js + api/chat.js"
+  }
+}

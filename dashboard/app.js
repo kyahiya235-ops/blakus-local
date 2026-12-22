@@ -1,0 +1,337 @@
+// The Boss Command Center. It shows what /api/state sends. All counting is done on the server (lib/numbers.js).
+import { safe, toCsv, toHtml } from './text.js';
+
+const $ = (q, from = document) => from.querySelector(q);
+const FILTERS = { employee: '', status: '', priority: '', date: '' };
+let data = null;
+let reportName = 'today';
+let chatWith = 'project-manager';
+let chats = {};
+let drafts = {}; // text in the message box, per employee
+let timer = 0;
+let openBox = '';
+let taskDraft = ''; // text of a new task, so it is not lost when the login ends
+
+async function api(path, method = 'GET', body) {
+  let res;
+  try {
+    res = await fetch('/api/' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+  } catch { throw new Error('No connection. Check your internet and try again.'); }
+  const answer = await res.json().catch(() => ({ error: `The server answered with error ${res.status}. Try again in a minute.` }));
+  if (res.status === 401 && path !== 'login' && path !== 'password') { showLogin(); throw new Error('Your login has ended. Please log in again.'); }
+  if (!res.ok) throw new Error(answer.error);
+  return answer;
+}
+const toast = (text) => { $('#toast').textContent = text; clearTimeout(toast.t); toast.t = setTimeout(() => { $('#toast').textContent = ''; }, 5000); };
+const cls = (status) => status.replace(' ', '');
+const person = (title) => data.options.employees.find((e) => e.title === title) || { name: '?', title };
+const short = (t) => safe((t || '').slice(0, 16));
+const options = (list, now, first) => (first ? `<option value="">${first}</option>` : '') + list.map((o) => `<option value="${safe(o.value ?? o)}" ${(o.value ?? o) === now ? 'selected' : ''}>${safe(o.label ?? o)}</option>`).join('');
+const people = () => data.options.employees.map((e) => ({ value: e.title, label: `${e.title} (${e.name})` }));
+
+/* ---------- login and updates ---------- */
+function showLogin() {
+  clearTimeout(timer);
+  data = null; chats = {};
+  if ($('#box').open) $('#box').close();
+  $('#app').hidden = true; $('#login').hidden = false;
+  showForm('#login-form');
+}
+// The login page has three small forms. Only one is visible.
+function showForm(id, message = '') {
+  for (const form of document.querySelectorAll('#login form')) {
+    form.hidden = '#' + form.id !== id;
+    $('.error', form).textContent = '';
+    for (const b of form.querySelectorAll('.eye')) see(b, false);
+  }
+  const done = $(id + ' .done');
+  if (done) done.textContent = message;
+  $(id + ' input').focus();
+}
+function see(button, on) { // the eye: shows or hides the password
+  button.previousElementSibling.type = on ? 'text' : 'password';
+  button.setAttribute('aria-pressed', on);
+  button.setAttribute('aria-label', on ? 'Hide the password' : 'Show the password');
+}
+const onSubmit = (id, work) => $(id).addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target, button = $('.main', form);
+  button.disabled = true; $('.error', form).textContent = ''; if ($('.done', form) && form.id === 'login-form') $('.done', form).textContent = '';
+  try {
+    await work(Object.fromEntries(new FormData(form)));
+    form.reset();
+  } catch (err) { $('.error', form).textContent = err.message; }
+  button.disabled = false;
+});
+onSubmit('#login-form', async (values) => { await api('login', 'POST', values); start(); });
+onSubmit('#code-form', async (values) => { const r = await api('password', 'POST', values); showForm('#reset-form', r.message); });
+onSubmit('#reset-form', async (values) => { const r = await api('password', 'PATCH', values); $('#login-form').reset(); showForm('#login-form', r.message); });
+$('#login').addEventListener('click', (e) => {
+  const eye = e.target.closest('.eye');
+  if (eye) see(eye, eye.getAttribute('aria-pressed') !== 'true');
+  if (e.target.id === 'forgot') { $('#code-name').value = $('#login-name').value; showForm('#code-form'); }
+  if (e.target.closest('.back')) showForm('#login-form');
+});
+$('#logout').addEventListener('click', async () => {
+  try { await api('login', 'DELETE'); taskDraft = ''; drafts = {}; showLogin(); } catch (err) { toast('You are still logged in. ' + err.message); }
+});
+
+function start() {
+  $('#login').hidden = true; $('#app').hidden = false;
+  $('#page').innerHTML = '<p class="empty">Reading the Google Sheet...</p>';
+  update();
+}
+let loading = null;
+function update() {
+  loading ??= load().finally(() => { loading = null; });
+  return loading;
+}
+async function load() {
+  clearTimeout(timer);
+  let ok = true;
+  try {
+    const fresh = await api('state');
+    const before = data;
+    data = fresh;
+    $('#problem').hidden = true;
+    $('#sheet-link').href = data.sheetUrl || '#'; $('#sheet-link').hidden = !data.sheetUrl;
+    const same = before && JSON.stringify({ ...before, now: 0 }) === JSON.stringify({ ...fresh, now: 0 });
+    if (!same) draw(!before);
+    // An open task window follows its task. A note that is being typed stays.
+    const row = (d) => JSON.stringify(d?.tasks.find((t) => 'task ' + t['Task ID'] === openBox));
+    if (before && openBox.startsWith('task ') && !$('#retry') && row(before) !== row(fresh)) showTask(openBox.slice(5));
+    else if ($('#clock')) $('#clock').textContent = data.now.slice(11, 16);
+  } catch (err) {
+    ok = false;
+    if (!$('#app').hidden) { $('#problem').textContent = err.message; $('#problem').hidden = false; if (!data) $('#page').innerHTML = '<div><button class="main" data-do="reload">Try again</button></div>'; }
+  }
+  if ($('#app').hidden) return;
+  const busy = data?.tasks.some((t) => t.Status === 'Queued' || t.Status === 'In Progress');
+  timer = setTimeout(() => (document.hidden ? null : update()), !ok ? 30000 : busy ? 4000 : 15000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && data) update(); });
+
+/* ---------- pages ---------- */
+const PAGES = { board, reports, chat, team };
+const pageName = () => (PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'board');
+function draw(first) {
+  if (!data) return;
+  const name = pageName();
+  if (!first && name === 'chat' && $('#messages')) return drawPeople(); // do not disturb typing
+  // keep the place and the focus of the reader
+  const active = document.activeElement?.closest?.('#page') ? document.activeElement : null;
+  const again = active && (active.id ? '#' + active.id : active.dataset.id ? `[data-id="${active.dataset.id}"]` : null);
+  document.title = `${name[0].toUpperCase() + name.slice(1)} | ${data.agency}`;
+  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + name);
+  $('#page').innerHTML = PAGES[name]();
+  if (again) $('#page ' + again)?.focus({ preventScroll: true });
+  if (name === 'chat') openChat();
+}
+addEventListener('hashchange', () => { draw(true); scrollTo(0, 0); });
+
+const numbers = (list) => `<dl class="numbers">${list.map(([label, n, alert]) => `<div class="${alert && n ? 'alert' : ''}"><dt>${label}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
+
+function board() {
+  const r = data.reports.today;
+  const list = data.tasks.filter((t) => (!FILTERS.employee || t['Agent Name'] === FILTERS.employee) && (!FILTERS.status || t.Status === FILTERS.status) && (!FILTERS.priority || t.Priority === FILTERS.priority) && (!FILTERS.date || [t.Timestamp, t['Completion Time']].some((d) => d.startsWith(FILTERS.date)))).reverse();
+  const filtered = Object.values(FILTERS).some(Boolean);
+  const columns = FILTERS.status ? [FILTERS.status] : data.options.statuses;
+  return `
+  <div class="top"><div><h1>Board</h1><p class="soft">Live from the Google Sheet. Last update <span id="clock">${data.now.slice(11, 16)}</span></p></div><button class="main" data-do="new-task">New task</button></div>
+  ${numbers([['Completed today', r.completed], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads]])}
+  <div class="filters">
+    <label>Employee <select id="f-employee">${options(people(), FILTERS.employee, 'All employees')}</select></label>
+    <label>Status <select id="f-status">${options(data.options.statuses, FILTERS.status, 'All statuses')}</select></label>
+    <label>Priority <select id="f-priority">${options(data.options.priorities, FILTERS.priority, 'All priorities')}</select></label>
+    <label>Date <input id="f-date" type="date" value="${FILTERS.date}"></label>
+    ${filtered ? '<button data-do="clear">Clear filters</button>' : ''}
+  </div>
+  ${!data.tasks.length ? '<p class="empty">There is no task yet. Press "New task" and choose an employee. A good first task: "Find 5 new leads" for the Opening Scout.</p>'
+    : !list.length ? '<p class="empty">No task fits these filters. Press "Clear filters" to see all tasks.</p>'
+      : `<div class="board" ${columns.length === 1 ? 'style="grid-template-columns:1fr"' : ''}>${columns.map((s) => column(s, list.filter((t) => t.Status === s))).join('')}</div>`}`;
+}
+const SHOW = 12;
+const more = {};
+const column = (status, list) => `<section class="column ${cls(status)}"><h2>${status} <span>${list.length}</span></h2>${list.slice(0, more[status] || SHOW).map(card).join('') || '<p class="soft small">Nothing here.</p>'}${list.length > (more[status] || SHOW) ? `<button data-do="more" data-status="${status}">Show more</button>` : ''}</section>`;
+const isLate = (t) => t.Deadline && t.Deadline < data.today && t.Status !== 'Completed';
+const card = (t) => `<button class="task" data-do="task" data-id="${safe(t['Task ID'])}"><b>${safe(t.Title)}</b>
+  ${t.Status === 'Blocked' ? `<span class="why">${safe(t['Blocked Reason'])}</span>` : ''}
+  <span class="meta"><span>${safe(t['Task ID'])}</span><span>${safe(t['Agent Name'])}</span><span class="${t.Priority === 'High' ? 'high' : ''}">${safe(t.Priority)}</span>${t.Deadline ? `<span class="${isLate(t) ? 'high' : ''}">${isLate(t) ? 'Late, due' : 'Due'} ${safe(t.Deadline)}</span>` : ''}</span></button>`;
+
+function reports() {
+  const r = data.reports[reportName];
+  const inside = (d) => d && d.slice(0, 10) >= r.from && d.slice(0, 10) <= r.to;
+  const leads = data.records.filter((x) => x.Type === 'Lead' && inside(x.Created)).reverse();
+  const posts = data.records.filter((x) => (x.Type === 'Post' || x.Type === 'Offer') && (inside(x.Created) || inside(x['Published At']))).reverse();
+  const max = Math.max(1, ...r.team.map((e) => e.completed));
+  return `
+  <div class="top"><div><h1>${reportName === 'today' ? 'Daily' : 'Weekly'} report</h1><p class="soft">${r.from === r.to ? r.from : `${r.from} to ${r.to}`}</p></div>
+    <div class="row no-print"><div class="switch"><button id="r-today" data-do="report" data-name="today" aria-pressed="${reportName === 'today'}">Today</button><button id="r-week" data-do="report" data-name="week" aria-pressed="${reportName === 'week'}">This week</button></div>
+    <button data-do="csv">Download CSV</button><button data-do="print">Print or save PDF</button></div></div>
+  ${numbers([['Tasks completed', r.completed], ['In progress now', r.inProgress], ['Waiting now', r.queued], ['Blocked now', r.blocked, true], ['New leads', r.leads], ['Posts drafted', r.drafts], ['Posts published', r.published]])}
+  <div class="two">
+    <section class="card"><h2>Completed tasks per employee</h2><div class="bars">${r.team.map((e) => `<span>${e.title}</span><i style="width:${(e.completed / max) * 100}%"></i><b>${e.completed}</b>`).join('')}</div></section>
+    ${dayChart('Completed tasks, last 7 days', r.days, 'completed')}
+    ${dayChart('New leads, last 7 days', r.days, 'leads')}
+  </div>
+  <section class="card"><h2>Employees</h2><div class="scroll" tabindex="0" role="region" aria-label="Employees"><table><thead><tr><th>Employee<th class="n">Completed<th class="n">Pending<th class="n">Blocked<th>Average time<th>KPIs</tr></thead><tbody>
+    ${r.team.map((e) => `<tr><td><b>${e.title}</b><td class="n">${e.completed}<td class="n">${e.pending}<td class="n">${e.blocked}<td>${e.averageText}<td>${e.kpis.map((k) => `${k.label}: <b>${k.value}</b>`).join('<br>')}</tr>`).join('')}</tbody></table></div></section>
+  <section class="card"><h2>Leads (${leads.length})</h2>${leads.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Leads"><table><thead><tr><th>Name<th>Town<th>Status<th>Notes<th>Source</tr></thead><tbody>
+    ${leads.map((l) => `<tr><td><b>${safe(l.Name)}</b><br><span class="soft small">${safe(l.Company)}, ${safe(l['Record ID'])}</span><td>${safe(l.Place)}<td>${safe(l.Status)}<td>${safe(l.Notes)}<td>${link(l.Source, 'Register')}</tr>`).join('')}</tbody></table></div>` : `<p class="empty">No new leads ${r.label}. Give the Opening Scout a task: "Find 5 new leads".</p>`}</section>
+  <section class="card"><h2>Posts and offers (${posts.length})</h2><p class="soft small">All texts are drafts. Post them yourself, then add the link here. Only then a post counts as published.</p>${posts.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Posts and offers"><table><thead><tr><th>Title<th>Platform<th>Status<th>Time<th class="no-print"></tr></thead><tbody>
+    ${posts.map((p) => `<tr><td><b>${safe(p.Name)}</b><br><span class="soft small">${safe(p['Record ID'])}</span><td>${safe(p.Platform || 'Offer')}<td>${safe(p.Status)}<td>${short(p['Published At'] || p.Created)}${p['Published Link'] ? '<br>' + link(p['Published Link'], 'Open post') : ''}<td class="no-print"><button data-do="post" data-id="${safe(p['Record ID'])}">Open</button></tr>`).join('')}</tbody></table></div>` : `<p class="empty">No posts ${r.label}. Give the Content Writer a task, for example "Write 3 LinkedIn posts about our new service".</p>`}</section>`;
+}
+const link = (url, text) => (/^https:\/\//.test(url) ? `<a href="${safe(url)}" target="_blank" rel="noopener">${text}</a>` : '');
+function dayChart(title, days, key) {
+  const max = Math.max(1, ...days.map((d) => d[key]));
+  return `<section class="card"><h2>${title}</h2><div class="days">${days.map((d) => `<div><span>${d[key]}<i style="height:${(d[key] / max) * 82}%"></i></span>${new Date(d.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}<br>${Number(d.day.slice(8))}</div>`).join('')}</div></section>`;
+}
+
+function team() {
+  return `<div><h1>Team</h1><p class="soft" style="margin:4px 0 0">One Project Manager and seven specialists.</p></div><div class="team">${data.reports.today.team.map((n) => {
+    const e = person(n.title);
+    return `<section class="card person"><header><span class="face">${safe(e.name[0])}</span><div><h2>${safe(e.title)}</h2><span class="soft">${safe(e.name)}</span></div></header>
+      <p>${safe(e.does)}</p><p><span class="badge ${n.active ? 'InProgress' : ''}">${n.active ? 'Active' : 'Idle'}</span> ${n.current ? safe(`${n.current.id} ${n.current.title}`) : '<span class="soft">No task right now</span>'}</p>
+      <dl><dt>Results made today</dt><dd>${n.outputsToday}</dd><dt>Completed today</dt><dd>${n.completed}</dd><dt>Pending</dt><dd>${n.pending}</dd><dt>Blocked</dt><dd>${n.blocked}</dd></dl>
+      <div class="row"><button data-do="new-task" data-employee="${safe(e.title)}">Give a task</button><button data-do="talk" data-id="${e.id}">Chat</button></div></section>`;
+  }).join('')}</div>`;
+}
+
+/* ---------- chat ---------- */
+const HINTS = ['How many projects/tasks are currently running?', 'What is the status of the sales team? How many leads were generated today? Give me the details.', 'How many posts were published today, and on which platforms?', 'Which tasks are blocked, and why?', 'Which employee completed the most tasks this week?', 'Assign a new task to the Content Writer: write 3 LinkedIn posts about our new service, due tomorrow.'];
+function chat() {
+  const e = data.options.employees.find((x) => x.id === chatWith);
+  return `<h1>Chat</h1><div class="chat"><div class="people" role="group" aria-label="Chat with">${peopleHtml()}</div>
+  <section class="card talk"><h2>${safe(e.name)}, ${safe(e.title)}</h2><div id="messages" tabindex="0" role="log" aria-label="Messages"></div>
+  <div class="hints" role="group" aria-label="Example questions">${HINTS.map((h) => `<button data-do="hint">${safe(h)}</button>`).join('')}</div>
+  <form class="send" id="send"><input id="message" aria-label="Your message" placeholder="Write a message to ${safe(e.name)}" maxlength="2000" autocomplete="off" value="${safe(drafts[chatWith] || '')}"><button class="main">Send</button></form><p class="soft small">The Sheet is public. Do not write names, phones or emails of private people.</p></section></div>`;
+}
+const peopleHtml = () => data.reports.today.team.map((n) => { const e = person(n.title); return `<button data-do="talk" data-id="${e.id}" aria-pressed="${e.id === chatWith}"><span class="face">${safe(e.name[0])}</span><span>${safe(e.title)}<br><span class="soft small">${n.active ? 'Active' : 'Idle'}</span></span></button>`; }).join('');
+function drawPeople() {
+  const had = document.activeElement?.closest('.people') && document.activeElement.dataset.id;
+  $('.people').innerHTML = peopleHtml();
+  if (had) $(`.people [data-id="${had}"]`)?.focus();
+}
+async function openChat() {
+  const id = chatWith;
+  drawMessages();
+  if (chats[id]) return;
+  $('#messages').innerHTML = '<p class="soft">Reading the messages...</p>';
+  try { chats[id] = (await api('chat?with=' + id)).messages; } catch (err) { if ($('#messages')) $('#messages').innerHTML = `<p class="error">${safe(err.message)}</p>`; return; }
+  if (id === chatWith) drawMessages();
+}
+function drawMessages(waiting) {
+  const box = $('#messages');
+  if (!box) return;
+  const list = chats[chatWith] || [];
+  box.innerHTML = list.map((m) => `<div class="msg ${m.From === 'Boss' ? 'me' : ''}">${m.From === 'Boss' ? `<p>${safe(m.Text)}</p>` : toHtml(m.Text)}<time>${short(m.Time)}</time></div>`).join('') + (waiting ? '<p class="soft">Reading the Google Sheet...</p>' : '') || '<p class="empty">No messages yet. Choose an example question below, or write your own.</p>';
+  box.scrollTop = box.scrollHeight;
+}
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'send') return;
+  e.preventDefault();
+  const id = chatWith, input = $('#message'), text = input.value.trim(), button = $('button', e.target);
+  if (!text || button.disabled) return;
+  if (!chats[id]) { toast('Please wait, the messages are still loading.'); openChat(); return; }
+  button.disabled = true; input.value = ''; drafts[id] = '';
+  const old = chats[id];
+  chats[id] = [...old, { From: 'Boss', Text: text, Time: data.now }];
+  drawMessages(true);
+  try { chats[id] = [...old, ...(await api('chat', 'POST', { with: id, text })).messages]; } catch (err) { chats[id] = old; drafts[id] = text; if (id === chatWith && $('#message')) $('#message').value = text; toast(err.message); }
+  button.disabled = false;
+  if (id === chatWith) drawMessages();
+  $('#message')?.focus();
+  update();
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'message') drafts[chatWith] = e.target.value; if (e.target.name === 'description') taskDraft = e.target.value; });
+
+/* ---------- windows ---------- */
+function show(title, html, key = '') {
+  const box = $('#box');
+  openBox = key;
+  box.innerHTML = `<div class="box"><div class="top"><h2 id="box-title">${safe(title)}</h2><button data-do="close">Close</button></div>${html}</div>`;
+  if (!box.open) box.showModal();
+  box.scrollTop = 0;
+}
+$('#box').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$('#box').addEventListener('close', () => { openBox = ''; if (location.search) history.replaceState(null, '', location.pathname + location.hash); });
+
+function newTask(employee = 'Project Manager') {
+  show('New task', `<form id="task-form" class="box" style="padding:0">
+    <label>Employee <select name="employee">${options(people(), employee)}</select></label>
+    <label>Title <input name="title" maxlength="200" placeholder="Leads for this week"></label>
+    <label>What should the employee do? <textarea name="description" maxlength="5000" required placeholder="Find 5 new bakeries in Rīga">${safe(taskDraft)}</textarea></label>
+    <p class="soft small">The Sheet is public. Do not write names, phones or emails of private people.</p>
+    <div class="fields"><label>Priority <select name="priority">${options(data.options.priorities, 'Medium')}</select></label><label>Deadline <input name="deadline" type="date" min="${data.today}"></label></div>
+    <p class="error" role="alert"></p><button class="main">Give task</button></form>`);
+  $('#task-form textarea').focus();
+}
+async function showTask(id) {
+  const t = data.tasks.find((x) => x['Task ID'] === id);
+  if (!t) return;
+  const facts = [['Status', `<span class="badge ${safe(cls(t.Status))}">${safe(t.Status)}</span>`], ['Employee', safe(t['Agent Name'])], ['Task', safe(t['Task Description'])], ['Priority', safe(t.Priority)], ['Given by', safe(t['Assigned By'])], ['Given at', safe(t.Timestamp)], ['Deadline', safe(t.Deadline) || 'none'], ['Started', safe(t.Started) || 'not yet'], ['Completed', safe(t['Completion Time']) || 'not yet'], ['KPIs', safe(t.KPIs.replace(/_/g, ' ').replace(/=/g, ': ').replace(/; /g, ', ')) || 'none yet']];
+  const output = data.outputs.filter((o) => o['Task ID'] === id).at(-1);
+  show(`${id} ${t.Title}`, `${t.Status === 'Blocked' ? `<form class="note" id="retry" data-id="${id}"><p><b>Blocked.</b> ${safe(t['Blocked Reason'])}</p><label>Your note (optional) <input name="note" maxlength="1000" placeholder="For example: about winter opening hours"></label><p class="error" role="alert"></p><div><button class="main">Try again</button></div></form>` : ''}
+    <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="text" id="result"><p class="soft">${output ? 'Opening the result...' : t.Status === 'Blocked' ? 'There is no result yet.' : 'The employee is still working. The result will appear here.'}</p></div>`, 'task ' + id);
+  if (output) await showOutput(output['Output ID']);
+}
+async function showOutput(id) {
+  try { const { output } = await api('output?id=' + encodeURIComponent(id)); if ($('#result')) $('#result').innerHTML = toHtml(output.Content); } catch (err) { if ($('#result')) $('#result').innerHTML = `<p class="error">${safe(err.message)}</p>`; }
+}
+function showPost(id) {
+  const p = data.records.find((x) => x['Record ID'] === id);
+  show(p.Name, `<dl class="facts"><dt>Status</dt><dd>${safe(p.Status)}</dd>${p.Platform ? `<dt>Platform</dt><dd>${safe(p.Platform)}</dd>` : ''}<dt>Written</dt><dd>${short(p.Created)}</dd></dl><div class="text" style="white-space:pre-wrap">${safe(p.Notes)}</div><div><button data-do="copy" data-id="${id}">Copy the text</button></div>
+  ${p.Type !== 'Post' ? '' : p.Status === 'Published' ? `<p>Published ${short(p['Published At'])}. ${link(p['Published Link'], 'Open post')}</p>` : `<form id="publish" data-id="${id}" class="box" style="padding:16px 0 0;border-top:1px solid var(--line)"><h3>Did you post it?</h3><div class="fields"><label>Platform <select name="platform">${options(data.options.platforms, p.Platform)}</select></label><label>Link of the post <input name="link" type="url" required placeholder="https://"></label></div><p class="error" role="alert"></p><div><button class="main">Mark as published</button></div></form>`}`);
+}
+// All forms inside the window work the same way.
+const SEND = { 'task-form': (v) => api('tasks', 'POST', v), retry: (v, id) => api('tasks', 'PATCH', { id, ...v }), publish: (v, id) => api('posts', 'POST', { id, ...v }) };
+const DONE = { 'task-form': (r) => `Task ${r.id} was given.`, retry: (r) => `${r.id} starts again.`, publish: () => 'Saved as published.' };
+$('#box').addEventListener('submit', async (e) => {
+  const send = SEND[e.target.id];
+  if (!send) return;
+  e.preventDefault();
+  const form = e.target, button = $('button', form);
+  button.disabled = true; $('.error', form).textContent = '';
+  try {
+    const r = await send(Object.fromEntries(new FormData(form)), form.dataset.id);
+    if (form.id === 'task-form') taskDraft = '';
+    $('#box').close(); toast(DONE[form.id](r)); update();
+  } catch (err) { $('.error', form).textContent = err.message; button.disabled = false; }
+});
+
+function csv() {
+  const r = data.reports[reportName];
+  const inside = (d) => d && d.slice(0, 10) >= r.from && d.slice(0, 10) <= r.to;
+  const rows = [[data.agency, reportName === 'today' ? 'Daily report' : 'Weekly report', r.from, r.to], [],
+    ['Tasks completed', r.completed], ['In progress now', r.inProgress], ['Waiting now', r.queued], ['Blocked now', r.blocked], ['Late now', r.late], ['New leads', r.leads], ['Posts drafted', r.drafts], ['Posts published', r.published], [],
+    ['Employee', 'Completed', 'Pending', 'Blocked', 'Average time', 'KPIs'], ...r.team.map((e) => [e.title, e.completed, e.pending, e.blocked, e.averageText, e.kpis.map((k) => `${k.label}: ${k.value}`).join('; ')]), [],
+    ['Lead', 'Company', 'Town', 'Status', 'Notes', 'Source'], ...data.records.filter((x) => x.Type === 'Lead' && inside(x.Created)).map((l) => [l.Name, l.Company, l.Place, l.Status, l.Notes, l.Source]), [],
+    ['Post', 'Platform', 'Status', 'Written', 'Published', 'Link'], ...data.records.filter((x) => x.Type === 'Post' && (inside(x.Created) || inside(x['Published At']))).map((p) => [p.Name, p.Platform, p.Status, p.Created, p['Published At'], p['Published Link']])];
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' })), download: `blakus-local-${reportName}-${r.to}.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- all clicks ---------- */
+const DO = {
+  'new-task': (b) => newTask(b.dataset.employee), task: (b) => showTask(b.dataset.id), post: (b) => showPost(b.dataset.id), close: () => $('#box').close(), reload: () => update(),
+  clear: () => { for (const k in FILTERS) FILTERS[k] = ''; draw(true); }, more: (b) => { more[b.dataset.status] = (more[b.dataset.status] || SHOW) + 24; draw(true); },
+  report: (b) => { reportName = b.dataset.name; draw(true); $('#r-' + reportName).focus(); }, csv, print: () => print(),
+  talk: (b) => { chatWith = b.dataset.id; if (pageName() === 'chat') { draw(true); $('#message').focus(); } else location.hash = 'chat'; },
+  hint: (b) => { $('#message').value = drafts[chatWith] = b.textContent; $('#message').focus(); },
+  copy: async (b) => { try { await navigator.clipboard.writeText(data.records.find((x) => x['Record ID'] === b.dataset.id).Notes); toast('Copied.'); } catch { toast('Copy did not work. Select the text and copy it yourself.'); } },
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) DO[b.dataset.do](b); });
+document.addEventListener('change', (e) => { if (e.target.id === 'f-date' && e.target.value && e.target.value < '2000') return; /* the year is not finished */ if (e.target.id.startsWith('f-')) { FILTERS[e.target.id.slice(2)] = e.target.value; draw(false); } });
+
+const themeName = () => { $('#theme').textContent = document.documentElement.dataset.theme === 'dark' ? 'Light' : 'Dark'; };
+$('#theme').addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); themeName(); });
+themeName();
+
+// A link from the Sheet (?output=O-0001) opens the result after the login.
+const wanted = new URLSearchParams(location.search).get('output');
+api('login').then(async (r) => {
+  if (!r.loggedIn) return showLogin();
+  start();
+}).catch((err) => { showLogin(); $('#login .error').textContent = err.message; });
+if (wanted) { const wait = setInterval(() => { if (!data) return; clearInterval(wait); const o = data.outputs.find((x) => x['Output ID'] === wanted); if (o) showTask(o['Task ID']); }, 200); }

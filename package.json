@@ -1,0 +1,17 @@
+{
+  "name": "blakus-local",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blakus Local: a marketing agency for newly opened cafes, run by 8 AI employees",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "dev": "node --env-file-if-exists=.env scripts/dev.js",
+    "run": "node --env-file-if-exists=.env scripts/run.js",
+    "secrets": "node scripts/secrets.js",
+    "password": "node --env-file-if-exists=.env scripts/password.js",
+    "sources": "node scripts/sources.js"
+  },
+  "dependencies": { "@vercel/functions": "^4.0.7" }
+}

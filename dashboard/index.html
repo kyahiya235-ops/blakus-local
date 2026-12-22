@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <title>Blakus Local</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/theme.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <noscript>This website needs JavaScript. Please turn it on in your browser.</noscript>
+
+  <main id="login" hidden>
+    <form id="login-form">
+      <img src="/logo.svg" alt="" width="64" height="64">
+      <h1>Blakus Local</h1>
+      <p>Marketing for new cafés in Latvia. This page is for the Boss.</p>
+      <label for="login-name">Username or Gmail</label>
+      <input id="login-name" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="login-password">Password</label>
+      <div class="secret"><input id="login-password" name="password" type="password" autocomplete="current-password" required><button class="eye" type="button" aria-label="Show the password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg></button></div>
+      <p class="done" role="status"></p>
+      <p class="error" role="alert"></p>
+      <button class="main">Log in</button>
+      <button class="link" id="forgot" type="button">Forgot password?</button>
+    </form>
+
+    <form id="code-form" hidden>
+      <h1>New password</h1>
+      <p>We send a code to the Gmail of the Boss.</p>
+      <label for="code-name">Username or Gmail</label>
+      <input id="code-name" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <p class="error" role="alert"></p>
+      <button class="main">Send the code</button>
+      <button class="link back" type="button">Back to the login</button>
+    </form>
+
+    <form id="reset-form" hidden>
+      <h1>New password</h1>
+      <p class="done" role="status"></p>
+      <label for="reset-code">Code from the email</label>
+      <input id="reset-code" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="20" required>
+      <label for="reset-password">New password, 10 characters or more</label>
+      <div class="secret"><input id="reset-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><button class="eye" type="button" aria-label="Show the password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg></button></div>
+      <p class="error" role="alert"></p>
+      <button class="main">Save the new password</button>
+      <button class="link back" type="button">Back to the login</button>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <a class="skip" href="#page">Skip to the content</a>
+    <header>
+      <a class="brand" href="#board"><img src="/logo.svg" alt="" width="36" height="36"><span>Blakus Local</span></a>
+      <nav aria-label="Pages">
+        <a href="#board">Board</a><a href="#reports">Reports</a><a href="#chat">Chat</a><a href="#team">Team</a>
+      </nav>
+      <div class="tools">
+        <a id="sheet-link" target="_blank" rel="noopener">Google Sheet</a>
+        <button id="theme" type="button">Dark</button>
+        <button id="logout" type="button">Log out</button>
+      </div>
+    </header>
+    <p id="problem" role="alert" hidden></p>
+    <main id="page" tabindex="-1"></main>
+  </div>
+
+  <dialog id="box" aria-labelledby="box-title"></dialog>
+  <p id="toast" role="status"></p>
+</body>
+</html>
