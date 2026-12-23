@@ -34,7 +34,7 @@ The employees work with rules, templates and free public data. No AI key is need
 |---|---|
 | Sheets | `lib/sheet.js` and `apps-script/Code.gs` |
 | Email | `lib/email.js` and `sendReport()` in `apps-script/Code.gs` |
-| Dashboard | `api/state.js` and `dashboard/` |
+| Dashboard | `api/state.js` and `dashboard/`. The live 3D office on Home is `dashboard/office.js`, drawn with three.js (MIT License) |
 | Chat | `lib/chat.js` and `api/chat.js` |
 
 All numbers are counted in one file: `lib/numbers.js`.

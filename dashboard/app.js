@@ -141,6 +141,7 @@ function draw(first) {
   watchCards();
   if (again) $('#page ' + again)?.focus({ preventScroll: true });
   if (name === 'chat') openChat();
+  if (name === 'home') openOffice();
 }
 addEventListener('hashchange', () => smooth(() => { draw(true); scrollTo(0, 0); }, true));
 
@@ -151,8 +152,32 @@ function home() {
   return `
   <section class="hero">${sky()}<div class="hello"><h1>Good ${hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, Boss</h1><p><i class="live"></i>Live from the Google Sheet.<br>Last update <span id="clock">${data.now.slice(11, 16)}</span></p><button class="main" data-do="new-task">New task</button></div>${street()}</section>
   ${numbers([['Completed today', r.completed, false, `${w.completed} this week`], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads, false, `${w.leads} this week`]])}
+  ${office()}
   <div class="mix">${city(w.team)}${latest()}</div>
   <div class="three">${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}${ring()}</div>`;
+}
+// The 3D office: the people do what the tasks in the Sheet say. office.js and three.js load only on this page.
+let office3d = null;
+const office = () => `<section class="card office" id="office"><div class="top"><div><h2>The office, live</h2><p class="soft small">Everybody does what the Google Sheet says right now. Press a name to chat, drag to turn the room.</p></div><button id="film" data-do="film" ${lastWork().length ? '' : 'hidden'}>${office3d?.filmRuns() ? 'Back to live' : 'Play the last work'}</button></div>
+  <div class="office-stage"><p class="soft">The office opens...</p></div><div class="office-foot"><p class="office-text" role="status"></p><div class="office-bar" hidden><i></i></div></div></section>`;
+async function openOffice() {
+  try { office3d ??= await import('./office.js'); } catch { office3d = null; }
+  const box = $('#office');
+  if (!box) return; // another page is open now
+  try {
+    office3d.showOffice(box, data.reports.today.team.map((n) => {
+      const e = person(n.title), stuck = data.tasks.find((t) => t['Agent Name'] === n.title && t.Status === 'Blocked');
+      return { id: e.id, name: e.name, title: e.title, done: n.completed, state: n.active ? 'work' : stuck ? 'blocked' : 'rest', text: n.current?.title || stuck?.Title || '' };
+    }), filmButton);
+    filmButton();
+  } catch { $('.office-stage', box).innerHTML = '<p class="soft">This browser cannot show 3D. All tasks are on the <a href="#board">Board</a>.</p>'; $('#film').hidden = true; }
+}
+const filmButton = () => { if ($('#film')) $('#film').textContent = office3d.filmRuns() ? 'Back to live' : 'Play the last work'; };
+// The film: all tasks finished on the last working day, in their real order.
+function lastWork() {
+  const list = data.tasks.filter((t) => t['Completion Time']).sort((a, b) => a['Completion Time'].localeCompare(b['Completion Time']));
+  const day = list.at(-1)?.['Completion Time'].slice(0, 10);
+  return list.filter((t) => t['Completion Time'].startsWith(day)).slice(-16).map((t) => ({ id: person(t['Agent Name']).id, name: person(t['Agent Name']).name, text: t.Title, time: t['Completion Time'].slice(0, 16) }));
 }
 // The menu shows who works now: 8 small doors.
 function crew() {
@@ -397,6 +422,7 @@ const DO = {
   clear: () => { for (const k in FILTERS) FILTERS[k] = ''; draw(false); }, more: (b) => { more[b.dataset.status] = (more[b.dataset.status] || SHOW) + 24; draw(false); },
   report: (b) => { reportName = b.dataset.name; draw(true); $('#r-' + reportName).focus(); }, csv, print: () => print(),
   talk: (b) => { chatWith = b.dataset.id; if (pageName() === 'chat') { draw(true); $('#message').focus(); } else location.hash = 'chat'; },
+  film: () => { office3d?.startFilm(office3d.filmRuns() ? [] : lastWork()); if (office3d) filmButton(); },
   hint: (b) => { $('#message').value = drafts[chatWith] = b.textContent; $('#message').focus(); },
   copy: async (b) => { try { await navigator.clipboard.writeText(data.records.find((x) => x['Record ID'] === b.dataset.id).Notes); toast('Copied.'); } catch { toast('Copy did not work. Select the text and copy it yourself.'); } },
 };
