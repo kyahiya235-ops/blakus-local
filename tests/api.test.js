@@ -46,19 +46,6 @@ test('login with the username or the Gmail address', async () => {
   assert.equal((await as('')).status, 401, 'an empty name never fits');
 });
 
-test('the Boss writes an own password: needs the login and the old password, spaces at the ends do not matter', async () => {
-  fresh();
-  const cookie = (await enter()).headers.get('set-cookie').split(';')[0];
-  const put = async (data, headers = { cookie }) => (await password.PUT(call('PUT', 'password', { data, headers: { 'x-real-ip': `10.0.2.${++who}`, ...headers } }))).status;
-  assert.equal(await put({ old: 'test-password', password: 'my own password' }, {}), 401, 'not logged in');
-  assert.equal(await put({ old: 'wrong', password: 'my own password' }), 400);
-  assert.equal(await put({ old: 'test-password', password: 'short' }), 400);
-  assert.equal((await enter('test-password')).status, 200, 'nothing has changed yet');
-  assert.equal(await put({ old: 'test-password', password: 'my own password' }), 200);
-  assert.equal((await enter('test-password')).status, 401);
-  assert.equal((await enter(' my own password ')).status, 200);
-});
-
 test('forgot password: the code from the email changes the password, one time', async () => {
   const s = fresh();
   const ask = (username) => password.POST(call('POST', 'password', { data: { username } }));
@@ -75,7 +62,7 @@ test('forgot password: the code from the email changes the password, one time', 
   assert.equal(await change(code.toLowerCase()), 200);
   assert.equal(await change(code), 400, 'a code works one time');
   assert.equal((await enter('test-password')).status, 401, 'the old password is dead');
-  assert.equal((await enter('my new password')).status, 200);
+  assert.equal((await enter(' my new password ')).status, 200, 'a space at the ends does not matter');
   assert.doesNotMatch(JSON.stringify([s.tabs, s.props]), /my new password/, 'the password is saved nowhere');
 });
 

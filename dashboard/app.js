@@ -1,5 +1,6 @@
 // The Boss Command Center. It shows what /api/state sends. All counting is done on the server (lib/numbers.js).
 import { safe, toCsv, toHtml } from './text.js';
+import { countNumbers, party, readNumbers, sky, smooth, watchCards } from './motion.js';
 
 const $ = (q, from = document) => from.querySelector(q);
 const FILTERS = { employee: '', status: '', priority: '', date: '' };
@@ -101,7 +102,10 @@ async function load() {
     $('#problem').hidden = true;
     $('#sheet-link').href = data.sheetUrl || '#'; $('#sheet-link').hidden = !data.sheetUrl;
     const same = before && JSON.stringify({ ...before, now: 0 }) === JSON.stringify({ ...fresh, now: 0 });
-    if (!same) draw(!before);
+    // An employee has finished a task since the last look: say it and let the paper rain.
+    const done = before ? fresh.tasks.filter((t) => t.Status === 'Completed' && before.tasks.some((o) => o['Task ID'] === t['Task ID'] && o.Status !== 'Completed')) : [];
+    if (done.length) { party(); toast(done.map((t) => `${person(t['Agent Name']).name} finished ${t['Task ID']}.`).join(' ')); }
+    if (!same) { if (before) smooth(() => draw(false)); else draw(true); }
     // An open task window follows its task. A note that is being typed stays.
     const row = (d) => JSON.stringify(d?.tasks.find((t) => 'task ' + t['Task ID'] === openBox));
     if (before && openBox.startsWith('task ') && !$('#retry') && row(before) !== row(fresh)) showTask(openBox.slice(5));
@@ -128,13 +132,16 @@ function draw(first) {
   const again = active && (active.id ? '#' + active.id : active.dataset.id ? `[data-id="${active.dataset.id}"]` : null);
   document.title = `${name[0].toUpperCase() + name.slice(1)} | ${data.agency}`;
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + name);
+  const old = readNumbers();
   $('#tip').hidden = true;
   $('#page').classList.toggle('fresh', Boolean(first)); // things move only when a page opens, not at every update
   $('#page').innerHTML = PAGES[name]();
+  countNumbers(old, first);
+  watchCards();
   if (again) $('#page ' + again)?.focus({ preventScroll: true });
   if (name === 'chat') openChat();
 }
-addEventListener('hashchange', () => { draw(true); scrollTo(0, 0); });
+addEventListener('hashchange', () => smooth(() => { draw(true); scrollTo(0, 0); }, true));
 
 const numbers = (list) => `<dl class="numbers">${list.map(([label, n, alert, note]) => `<div class="${alert && n ? 'alert' : ''}"><dt>${label}${note ? `<small>${note}</small>` : ''}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
 
@@ -144,7 +151,7 @@ function board() {
   const filtered = Object.values(FILTERS).some(Boolean);
   const columns = FILTERS.status ? [FILTERS.status] : data.options.statuses;
   return `
-  <section class="hero"><div class="hello"><h1>Board</h1><p>Live from the Google Sheet.<br>Last update <span id="clock">${data.now.slice(11, 16)}</span></p><button class="main" data-do="new-task">New task</button></div>${street()}</section>
+  <section class="hero">${sky()}<div class="hello"><h1>Board</h1><p><i class="live"></i>Live from the Google Sheet.<br>Last update <span id="clock">${data.now.slice(11, 16)}</span></p><button class="main" data-do="new-task">New task</button></div>${street()}</section>
   ${numbers([['Completed today', r.completed, false, `${w.completed} this week`], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads, false, `${w.leads} this week`]])}
   <div class="three">${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}${ring()}</div>
   <div class="filters">
@@ -179,14 +186,14 @@ function ring() {
     return part;
   });
   const gap = parts.filter((p) => p.n).length > 1 ? 1 : 0;
-  return `<section class="card"><h2>Tasks by status</h2><div class="ring"><svg viewBox="0 0 120 120" role="img" aria-label="${parts.map((p) => `${p.s}: ${p.n}`).join(', ')}"><circle class="track" cx="60" cy="60" r="48"/>${parts.filter((p) => p.n).map((p) => `<circle class="${cls(p.s)}" data-tip="${p.s}: ${p.n} of ${all} tasks (${p.percent}%)" cx="60" cy="60" r="48" pathLength="100" stroke-dasharray="${p.size - gap} ${100 - p.size + gap}" stroke-dashoffset="${-p.start}"/>`).join('')}<text x="60" y="62">${all}</text><text class="under" x="60" y="80">${all === 1 ? 'task' : 'tasks'}</text></svg>
+  return `<section class="card tilt"><h2>Tasks by status</h2><div class="ring"><svg viewBox="0 0 120 120" role="img" aria-label="${parts.map((p) => `${p.s}: ${p.n}`).join(', ')}"><circle class="track" cx="60" cy="60" r="48"/>${parts.filter((p) => p.n).map((p) => `<circle class="${cls(p.s)}" data-tip="${p.s}: ${p.n} of ${all} tasks (${p.percent}%)" cx="60" cy="60" r="48" pathLength="100" stroke-dasharray="${p.size - gap} ${100 - p.size + gap}" stroke-dashoffset="${-p.start}"/>`).join('')}<text x="60" y="62">${all}</text><text class="under" x="60" y="80">${all === 1 ? 'task' : 'tasks'}</text></svg>
     <ul>${parts.map((p) => `<li class="${cls(p.s)}"><i></i>${p.s}<b>${p.n}</b></li>`).join('')}</ul></div></section>`;
 }
 const SHOW = 12;
 const more = {};
 const column = (status, list) => `<section class="column ${cls(status)}"><h2>${status} <span>${list.length}</span></h2>${list.slice(0, more[status] || SHOW).map(card).join('') || '<p class="soft small">Nothing here.</p>'}${list.length > (more[status] || SHOW) ? `<button data-do="more" data-status="${status}">Show more</button>` : ''}</section>`;
 const isLate = (t) => t.Deadline && t.Deadline < data.today && t.Status !== 'Completed';
-const card = (t) => `<button class="task" data-do="task" data-id="${safe(t['Task ID'])}"><b>${safe(t.Title)}</b>
+const card = (t, i) => `<button class="task tilt" style="--i:${Math.min(i, 8)};view-transition-name:${safe(t['Task ID'])}" data-do="task" data-id="${safe(t['Task ID'])}"><b>${safe(t.Title)}</b>
   ${t.Status === 'Blocked' ? `<span class="why">${safe(t['Blocked Reason'])}</span>` : ''}
   <span class="meta"><span>${safe(t['Task ID'])}</span><span>${safe(t['Agent Name'])}</span><span class="${t.Priority === 'High' ? 'high' : ''}">${safe(t.Priority)}</span>${t.Deadline ? `<span class="${isLate(t) ? 'high' : ''}">${isLate(t) ? 'Late, due' : 'Due'} ${safe(t.Deadline)}</span>` : ''}</span></button>`;
 
@@ -217,14 +224,14 @@ const link = (url, text) => (/^https:\/\//.test(url) ? `<a href="${safe(url)}" t
 // Two kinds of graphs. The longest bar is the biggest number, all others are a part of it.
 function dayChart(title, days, key, unit) {
   const max = Math.max(1, ...days.map((d) => d[key]));
-  return `<section class="card"><h2>${title}</h2><div class="days">${days.map((d, i) => {
+  return `<section class="card tilt"><h2>${title}</h2><div class="days">${days.map((d, i) => {
     const date = new Date(d.day + 'T12:00:00');
     return `<div style="--i:${i}" class="${d.day === data.today ? 'now' : ''}" data-tip="${date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}: ${d[key]} ${unit}"><span><b>${d[key]}</b><i style="height:${(d[key] / max) * 80}%"></i></span><small>${date.toLocaleDateString('en-GB', { weekday: 'short' })}<br>${Number(d.day.slice(8))}</small></div>`;
   }).join('')}</div></section>`;
 }
 function barChart(title, rows, unit) {
   const max = Math.max(...rows.map((r) => r[1])) || 1;
-  return `<section class="card"><h2>${title}</h2><div class="bars ${unit === 'completed' ? '' : 'wide'}">${rows.map(([name, n, text], i) => `<div style="--i:${i}" data-tip="${name}: ${text} ${text === 'no data yet' ? '' : unit}"><span>${name}</span><u><i style="width:${(n / max) * 100}%"></i></u><b>${text}</b></div>`).join('')}</div></section>`;
+  return `<section class="card tilt"><h2>${title}</h2><div class="bars ${unit === 'completed' ? '' : 'wide'}">${rows.map(([name, n, text], i) => `<div style="--i:${i}" data-tip="${name}: ${text} ${text === 'no data yet' ? '' : unit}"><span>${name}</span><u><i style="width:${(n / max) * 100}%"></i></u><b>${text}</b></div>`).join('')}</div></section>`;
 }
 
 function team() {
@@ -264,7 +271,9 @@ function drawMessages(waiting) {
   const box = $('#messages');
   if (!box) return;
   const list = chats[chatWith] || [];
-  box.innerHTML = list.map((m) => `<div class="msg ${m.From === 'Boss' ? 'me' : ''}">${m.From === 'Boss' ? `<p>${safe(m.Text)}</p>` : toHtml(m.Text)}<time>${short(m.Time)}</time></div>`).join('') + (waiting ? '<p class="soft">Reading the Google Sheet...</p>' : '') || '<p class="empty">No messages yet. Choose an example question below, or write your own.</p>';
+  const seen = box.dataset.with === chatWith ? Number(box.dataset.n) : list.length; // only new messages jump in
+  box.dataset.with = chatWith; box.dataset.n = list.length;
+  box.innerHTML = list.map((m, i) => `<div class="msg ${m.From === 'Boss' ? 'me' : ''} ${i >= seen ? 'new' : ''}">${m.From === 'Boss' ? `<p>${safe(m.Text)}</p>` : toHtml(m.Text)}<time>${short(m.Time)}</time></div>`).join('') + (waiting ? '<div class="msg typing" role="status" aria-label="Reading the Google Sheet"><i></i><i></i><i></i></div>' : '') || '<p class="empty">No messages yet. Choose an example question below, or write your own.</p>';
   box.scrollTop = box.scrollHeight;
 }
 document.addEventListener('submit', async (e) => {
@@ -306,17 +315,6 @@ function newTask(employee = 'Project Manager') {
     <p class="error" role="alert"></p><button class="main">Give task</button></form>`);
   $('#task-form textarea').focus();
 }
-// The Boss writes an own password. It has no end date.
-function ownPassword() {
-  const eye = $('#login .eye').outerHTML;
-  show('Your own password', `<form id="own-password" class="box" style="padding:0">
-    <p class="soft">It works on all devices and has no end date. Your username is <b>${safe(data.username)}</b>. Your Gmail works too.</p>
-    <input name="username" autocomplete="username" value="${safe(data.username)}" hidden>
-    <label for="old-password">Password you use now</label><div class="secret"><input id="old-password" name="old" type="password" autocomplete="current-password" required>${eye}</div>
-    <label for="new-password">New password, 10 characters or more</label><div class="secret"><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>${eye}</div>
-    <p class="error" role="alert"></p><button class="main">Save my password</button></form>`);
-  $('#old-password').focus();
-}
 async function showTask(id) {
   const t = data.tasks.find((x) => x['Task ID'] === id);
   if (!t) return;
@@ -335,8 +333,8 @@ function showPost(id) {
   ${p.Type !== 'Post' ? '' : p.Status === 'Published' ? `<p>Published ${short(p['Published At'])}. ${link(p['Published Link'], 'Open post')}</p>` : `<form id="publish" data-id="${id}" class="box" style="padding:16px 0 0;border-top:1px solid var(--line)"><h3>Did you post it?</h3><div class="fields"><label>Platform <select name="platform">${options(data.options.platforms, p.Platform)}</select></label><label>Link of the post <input name="link" type="url" required placeholder="https://"></label></div><p class="error" role="alert"></p><div><button class="main">Mark as published</button></div></form>`}`);
 }
 // All forms inside the window work the same way.
-const SEND = { 'own-password': (v) => api('password', 'PUT', v), 'task-form': (v) => api('tasks', 'POST', v), retry: (v, id) => api('tasks', 'PATCH', { id, ...v }), publish: (v, id) => api('posts', 'POST', { id, ...v }) };
-const DONE = { 'own-password': (r) => r.message, 'task-form': (r) => `Task ${r.id} was given.`, retry: (r) => `${r.id} starts again.`, publish: () => 'Saved as published.' };
+const SEND = { 'task-form': (v) => api('tasks', 'POST', v), retry: (v, id) => api('tasks', 'PATCH', { id, ...v }), publish: (v, id) => api('posts', 'POST', { id, ...v }) };
+const DONE = { 'task-form': (r) => `Task ${r.id} was given.`, retry: (r) => `${r.id} starts again.`, publish: () => 'Saved as published.' };
 $('#box').addEventListener('submit', async (e) => {
   const send = SEND[e.target.id];
   if (!send) return;
@@ -365,7 +363,7 @@ function csv() {
 
 /* ---------- all clicks ---------- */
 const DO = {
-  'own-password': ownPassword, 'new-task': (b) => newTask(b.dataset.employee), task: (b) => showTask(b.dataset.id), post: (b) => showPost(b.dataset.id), close: () => $('#box').close(), reload: () => update(),
+  'new-task': (b) => newTask(b.dataset.employee), task: (b) => showTask(b.dataset.id), post: (b) => showPost(b.dataset.id), close: () => $('#box').close(), reload: () => update(),
   clear: () => { for (const k in FILTERS) FILTERS[k] = ''; draw(false); }, more: (b) => { more[b.dataset.status] = (more[b.dataset.status] || SHOW) + 24; draw(false); },
   report: (b) => { reportName = b.dataset.name; draw(true); $('#r-' + reportName).focus(); }, csv, print: () => print(),
   talk: (b) => { chatWith = b.dataset.id; if (pageName() === 'chat') { draw(true); $('#message').focus(); } else location.hash = 'chat'; },
@@ -375,32 +373,10 @@ const DO = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) DO[b.dataset.do](b); });
 document.addEventListener('change', (e) => { if (e.target.id === 'f-date' && e.target.value && e.target.value < '2000') return; /* the year is not finished */ if (e.target.id.startsWith('f-')) { FILTERS[e.target.id.slice(2)] = e.target.value; draw(false); } });
 
-/* ---------- small moves ---------- */
-// The small text beside the mouse, for everything with data-tip.
-const tip = (e) => {
-  const b = e.target.closest?.('[data-tip]'), box = $('#tip');
-  box.hidden = !b;
-  if (!b) return;
-  box.textContent = b.dataset.tip;
-  const r = b.getBoundingClientRect(), half = box.offsetWidth / 2;
-  box.style.left = Math.min(innerWidth - half - 8, Math.max(half + 8, r.left + r.width / 2)) + 'px';
-  box.style.top = Math.max(8, r.top - box.offsetHeight - 6) + 'px';
-};
-document.addEventListener('pointerover', tip);
-document.addEventListener('focusin', tip);
-addEventListener('scroll', () => { $('#tip').hidden = true; }, { passive: true });
-// 3D: things with class "tilt" turn a little to the mouse. The CSS uses --x and --y (from -1 to 1).
-document.addEventListener('pointermove', (e) => {
-  const now = e.pointerType === 'mouse' ? e.target.closest?.('.tilt') : null;
-  for (const t of document.querySelectorAll('.tilt[style*="--x"]')) if (t !== now) { t.style.removeProperty('--x'); t.style.removeProperty('--y'); }
-  if (!now) return;
-  const r = now.getBoundingClientRect();
-  now.style.setProperty('--x', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(2));
-  now.style.setProperty('--y', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(2));
-});
+$('.scene').insertAdjacentHTML('afterbegin', sky());
 
 const themeName = () => { $('#theme').textContent = document.documentElement.dataset.theme === 'dark' ? 'Light' : 'Dark'; };
-$('#theme').addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); themeName(); });
+$('#theme').addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('theme', t); smooth(() => { document.documentElement.dataset.theme = t; themeName(); }); });
 themeName();
 
 // A link from the Sheet (?output=O-0001) opens the result after the login.

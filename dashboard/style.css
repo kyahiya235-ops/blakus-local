@@ -50,7 +50,7 @@ label > * { font-weight: 400; font-size: 1rem; }
 #login.open .white .leaf { transform: rotateY(-115deg); } #login.open .sun .leaf { transform: rotateY(115deg); }
 #login form { width: min(420px, 100%); display: grid; gap: 16px; padding: 32px; animation: rise .5s both; }
 #login p { margin: 0; color: var(--soft); } #login p.error { color: var(--blocked); }
-#login label, #own-password label { margin-bottom: -12px; } #login p.done { color: var(--brand); font-weight: 600; } #login p.done:empty { display: none; }
+#login label { margin-bottom: -12px; } #login p.done { color: var(--brand); font-weight: 600; } #login p.done:empty { display: none; }
 .secret { position: relative; } .secret input { padding-right: 52px; } .secret input::-ms-reveal { display: none; }
 .eye { position: absolute; right: 2px; top: 2px; bottom: 2px; min-height: 0; width: 44px; padding: 0; border: 0; background: none; color: var(--soft); } .eye:hover { color: var(--brand); } .eye[aria-pressed=true] .slash { display: none; }
 .link { border: 0; background: none; color: var(--brand); text-decoration: underline; }
@@ -143,7 +143,46 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .fresh .ring circle:not(.track) { animation: draw-ring .8s .2s both ease-out; } .fresh .shop:not(.open) .leaf { animation: knock 1.3s calc(var(--i) * 90ms + .3s) ease-in-out; }
 .task { transition: transform .2s, box-shadow .2s; } .task:hover { transform: translateY(-3px); box-shadow: 0 14px 24px -14px rgb(10 40 30 / .45); }
 .person.tilt { transition: transform .25s ease-out; transform: perspective(900px) rotateX(calc(var(--y, 0) * -4deg)) rotateY(calc(var(--x, 0) * 5deg)); }
-dialog[open] { animation: rise .25s both; }
+dialog[open] { animation: open-box .35s both cubic-bezier(.2, .9, .3, 1.1); } @keyframes open-box { from { opacity: 0; transform: perspective(900px) rotateX(-14deg) translateY(30px) scale(.96); } }
+dialog[open]::backdrop { animation: show .3s both; } @keyframes show { from { opacity: 0; } }
+
+/* the evening sky: stars, snow, light */
+.hero, .scene { position: relative; } .hero > :not(.sky), .scene > :not(.sky) { position: relative; } .sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.star, .snow { position: absolute; border-radius: 50%; background: #fff; } .star { width: 2px; height: 2px; animation: twinkle 3.6s var(--d) infinite; } @keyframes twinkle { 0%, 100% { opacity: .15; } 50% { opacity: .9; } }
+.snow { top: -8px; width: var(--size); height: var(--size); opacity: .5; animation: snow var(--t) var(--d) linear infinite; } @keyframes snow { 50% { transform: translate(18px, 50cqh); } to { transform: translate(-6px, calc(100cqh + 16px)); } } .sky { container-type: size; }
+.live { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #6fe3bd; animation: ping 2s infinite; } @keyframes ping { from { box-shadow: 0 0 0 0 rgb(111 227 189 / .6); } 70%, to { box-shadow: 0 0 0 10px rgb(111 227 189 / 0); } }
+.lit .lamp { animation: lamp 3s infinite; } @keyframes lamp { 50% { box-shadow: 0 0 22px 9px rgb(255 205 90 / .7); } }
+.shop.open .room { animation: busy 1.6s infinite; } @keyframes busy { 50% { filter: brightness(1.18); box-shadow: inset 0 0 0 3px rgb(0 0 0 / .18), 0 0 26px 8px rgb(255 205 90 / .6); } } .shop.open b { animation: hop .9s infinite; } @keyframes hop { 50% { transform: translateY(-4px); } }
+.house { animation: float 6s ease-in-out infinite; } @keyframes float { 50% { translate: 0 -12px; } }
+#login:not(.open) .house .white .leaf { animation: look 7s ease-in-out infinite; } @keyframes look { 0%, 60%, 100% { transform: rotateY(-12deg); } 75% { transform: rotateY(-48deg); } }
+#login:not(.open) .house .sun .leaf { animation: look-2 7s 3.5s ease-in-out infinite; } @keyframes look-2 { 0%, 60%, 100% { transform: rotateY(12deg); } 75% { transform: rotateY(48deg); } }
+#login .error:not(:empty) { animation: shake .4s; } @keyframes shake { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+
+/* cards: 3D turn to the mouse, a soft light under the mouse, growing graphs */
+.card.tilt, .task.tilt { transition: transform .25s ease-out, box-shadow .25s; transform: perspective(900px) rotateX(calc(var(--y, 0) * -3deg)) rotateY(calc(var(--x, 0) * 4deg)); }
+.card.tilt:hover { box-shadow: 0 22px 40px -22px rgb(10 40 30 / .5); background-image: radial-gradient(260px at calc(50% + var(--x, 0) * 50%) calc(50% + var(--y, 0) * 50%), var(--brand-soft), transparent); }
+.fresh .card:not(.seen) *, .fresh .column:not(.seen) .task { animation-play-state: paused; }
+.fresh .task { animation: deal .45s calc(var(--i) * 60ms + .1s) both cubic-bezier(.2, .9, .3, 1.15); } @keyframes deal { from { transform: perspective(700px) rotateX(-35deg) translateY(24px); } }
+.fresh .person { animation: turn-in .6s calc(var(--i) * 70ms) both cubic-bezier(.2, .9, .3, 1); } @keyframes turn-in { from { transform: perspective(900px) rotateY(-38deg) translateX(-24px); } }
+.fresh tbody tr { animation: rise .4s both; } .fresh tbody tr:nth-child(2n) { animation-delay: .08s; } .fresh tbody tr:nth-child(3n) { animation-delay: .16s; }
+.numbers div { transition: background .2s; } .numbers div:hover { background: var(--brand-soft); } .numbers dd { transition: transform .2s; transform-origin: left; } .numbers div:hover dd { transform: scale(1.12); }
+.numbers .changed { animation: changed 2.4s; } @keyframes changed { 15% { background: var(--sun); } }
+.face { transition: transform .35s cubic-bezier(.3, .9, .3, 1.4); } .person:hover .face, .people button:hover .face { transform: perspective(200px) rotateY(-32deg) scale(1.1); }
+
+/* chat, buttons, menu */
+.msg.new { animation: jump .4s both cubic-bezier(.2, .9, .3, 1.25); transform-origin: left bottom; } .msg.me.new { transform-origin: right bottom; } @keyframes jump { from { opacity: 0; transform: scale(.7) translateY(16px); } }
+.typing { display: flex; gap: 6px; } .typing i { width: 9px; height: 9px; border-radius: 50%; background: var(--soft); animation: hop .8s infinite; } .typing i:nth-child(2) { animation-delay: .13s; } .typing i:nth-child(3) { animation-delay: .26s; }
+button { transition: transform .15s, border-color .15s, filter .15s; } button:active:not(.shop) { transform: scale(.95); }
+.main { position: relative; overflow: hidden; } .main::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / .4) 50%, transparent 65%); transform: translateX(-100%); } .main:hover::after { transform: translateX(100%); transition: transform .7s; }
+.brand img { transition: transform .5s cubic-bezier(.3, .9, .3, 1.3); } .brand:hover img { transform: perspective(200px) rotateY(180deg) rotateY(180deg); }
+#toast:not(:empty) { animation: jump .35s both; }
+.party { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; } .party i { position: absolute; top: -20px; width: 9px; height: 14px; background: var(--sun); animation: party 2.8s var(--d) both ease-in; } .party i:nth-child(3n) { background: var(--brand); } .party i:nth-child(4n) { background: var(--progress); } @keyframes party { to { transform: translate(var(--side), 105vh) rotateX(var(--turn)) rotateZ(var(--turn)); } }
+
+/* page change: the old page goes left, the new one comes from the right; task cards fly to their new column */
+nav a[aria-current] { view-transition-name: menu; } #app > header { view-transition-name: top; }
+::view-transition { pointer-events: none; } ::view-transition-group(*) { animation-duration: .45s; animation-timing-function: cubic-bezier(.3, .9, .3, 1); }
+::view-transition-old(root) { animation: none; opacity: 0; } ::view-transition-new(root) { animation: none; }
+.turn::view-transition-old(root) { opacity: 1; animation: go .25s both; } .turn::view-transition-new(root) { animation: come .35s both; } @keyframes go { to { opacity: 0; transform: translateX(-24px); } } @keyframes come { from { opacity: 0; transform: translateX(24px); } }
 
 /* window */
 dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); padding: 0; } dialog::backdrop { background: rgb(5 20 15 / .55); }
@@ -163,9 +202,10 @@ dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
   .chat { grid-template-columns: minmax(0, 1fr); gap: 12px; } .people { display: flex; overflow-x: auto; padding: 4px; } .people button { flex: none; } .people .soft { display: none; } .talk { padding: 12px; grid-template-rows: auto minmax(200px, calc(100dvh - 550px)) auto auto; }
   .box { padding: 16px; } .facts { grid-template-columns: 1fr; gap: 0; } .facts dd { margin-bottom: 8px; } #toast { bottom: 88px; } .card { padding: 16px; } .scroll { margin: 0 -16px -16px; } th, td { padding: 10px 16px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .tilt, .house { --x: 0 !important; --y: 0 !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } .snow { display: none; } .tilt, .house { --x: 0 !important; --y: 0 !important; } }
 @media (max-width: 480px) { .brand span { display: none; } }
 @media print {
+  * { animation: none !important; } .sky, .party { display: none !important; }
   :root, [data-theme=dark] { --bg: #fff; --card: #fff; --text: #000; --soft: #333; --line: #bbb; --brand: #0b6150; color-scheme: light; }
   #app > header, .no-print, #toast, #problem, dialog, #tip { display: none !important; } #page { padding: 0; max-width: none; display: block; } #page > * { margin-bottom: 16px; } .card, .numbers { box-shadow: none; } .scroll { overflow: visible; } tr, .numbers, .days { break-inside: avoid; } body { font-size: 11pt; } th, td { padding: 5px 8px; overflow-wrap: anywhere; } * { print-color-adjust: exact; }
 }
