@@ -105,6 +105,7 @@ async function load() {
     // An employee has finished a task since the last look: say it and let the paper rain.
     const done = before ? fresh.tasks.filter((t) => t.Status === 'Completed' && before.tasks.some((o) => o['Task ID'] === t['Task ID'] && o.Status !== 'Completed')) : [];
     if (done.length) { party(); toast(done.map((t) => `${person(t['Agent Name']).name} finished ${t['Task ID']}.`).join(' ')); }
+    if (same && pageName() === 'home') openOffice();
     if (!same) { if (before) smooth(() => draw(false)); else draw(true); }
     // An open task window follows its task. A note that is being typed stays.
     const row = (d) => JSON.stringify(d?.tasks.find((t) => 'task ' + t['Task ID'] === openBox));
@@ -112,6 +113,7 @@ async function load() {
     else if ($('#clock')) $('#clock').textContent = data.now.slice(11, 16);
   } catch (err) {
     ok = false;
+    office3d?.lostConnection();
     if (!$('#app').hidden) { $('#problem').textContent = err.message; $('#problem').hidden = false; if (!data) $('#page').innerHTML = '<div><button class="main" data-do="reload">Try again</button></div>'; }
   }
   if ($('#app').hidden) return;
@@ -127,6 +129,7 @@ function draw(first) {
   if (!data) return;
   const name = pageName();
   if (!first && name === 'chat' && $('#messages')) { $('#crew').innerHTML = crew(); return drawPeople(); } // do not disturb typing
+  if (!first && name === 'home' && office3d?.isFull()) return openOffice(); // a new page would close the full screen
   // keep the place and the focus of the reader
   const active = document.activeElement?.closest?.('#page') ? document.activeElement : null;
   const again = active && (active.id ? '#' + active.id : active.dataset.id ? `[data-id="${active.dataset.id}"]` : null);
@@ -143,7 +146,9 @@ function draw(first) {
   if (name === 'chat') openChat();
   if (name === 'home') openOffice();
 }
-addEventListener('hashchange', () => smooth(() => { draw(true); scrollTo(0, 0); }, true));
+addEventListener('hashchange', () => office3d?.closeFull());
+addEventListener('hashchange', () => smooth(() => { draw(true); scrollTo(0, 0); showCard(); }, true));
+document.addEventListener('fullscreenchange', () => { if (data && office3d && !office3d.isFull()) draw(false); });
 
 const numbers = (list) => `<dl class="numbers">${list.map(([label, n, alert, note]) => `<div class="${alert && n ? 'alert' : ''}"><dt>${label}${note ? `<small>${note}</small>` : ''}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
 
@@ -156,44 +161,93 @@ function home() {
   <div class="mix">${city(w.team)}${latest()}</div>
   <div class="three">${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}${ring()}</div>`;
 }
-// The 3D office: the people do what the tasks in the Sheet say. office.js and three.js load only on this page.
-let office3d = null;
-const office = () => `<section class="card office" id="office"><div class="top"><div><h2>The office, live</h2><p class="soft small">Everybody does what the Google Sheet says right now. Press a name to chat, drag to turn the room.</p></div><button id="film" data-do="film" ${lastWork().length ? '' : 'hidden'}>${office3d?.filmRuns() ? 'Back to live' : 'Play the last work'}</button></div>
-  <div class="office-stage"><p class="soft">The office opens...</p></div><div class="office-foot"><p class="office-text" role="status"></p><div class="office-bar" hidden><i></i></div></div></section>`;
-async function openOffice() {
-  try { office3d ??= await import('./office.js'); } catch { office3d = null; }
+// Every employee has one colour, the same on every page and in the 3D office.
+const COLORS = { 'project-manager': '#0b6150', 'opening-scout': '#c2571a', 'presence-checker': '#2b6ca3', 'calendar-planner': '#7a4fa8', 'content-writer': '#946200', 'offer-maker': '#4d5b66', 'quality-guard': '#a8323c', 'results-analyst': '#b03a7a' };
+const me = (title) => `--me:${COLORS[person(title).id] || '#4d5b66'}`;
+
+// The live 3D office. The people do what the tasks in the Sheet say.
+let office3d = null, no3d = false;
+const office = () => (no3d ? '' : `<section class="card office no-print" id="office"><div class="top"><div><h2>The live office</h2><p class="soft small">The people do only what the Google Sheet says now. Click a person to open the page, drag to turn the room.</p></div>
+  <div class="row"><button class="main" data-do="all-tasks">Give everyone a real task</button><button id="film" data-do="film"></button><button id="sound" data-do="sound" aria-pressed="false">Sound: off</button></div></div>
+  <div class="office-stage"><p class="soft">The office opens...</p></div></section>`);
+// The 3D files load only when the block comes on the screen.
+const officeEyes = new IntersectionObserver((list) => { if (list.some((x) => x.isIntersecting)) { officeEyes.disconnect(); openOffice(true); } }, { rootMargin: '150px' });
+async function openOffice(load) {
   const box = $('#office');
-  if (!box) return; // another page is open now
+  if (!box || no3d) return;
+  filmButton();
+  if (!office3d && !load) { officeEyes.disconnect(); officeEyes.observe(box); return; }
   try {
-    office3d.showOffice(box, data.reports.today.team.map((n) => {
-      const e = person(n.title), stuck = data.tasks.find((t) => t['Agent Name'] === n.title && t.Status === 'Blocked');
-      return { id: e.id, name: e.name, title: e.title, done: n.completed, state: n.active ? 'work' : stuck ? 'blocked' : 'rest', text: n.current?.title || stuck?.Title || '' };
-    }), filmButton);
+    office3d ??= await import('./office.js');
+    if (!$('#office')) return; // another page is open now
+    const r = data.reports.today, who = (t) => person(t['Agent Name']).id;
+    office3d.showOffice($('#office .office-stage'), {
+      agency: data.agency, now: data.now, numbers: { done: r.completed, open: r.inProgress + r.queued, blocked: r.blocked },
+      team: data.options.employees.map((e) => ({ id: e.id, name: e.name, color: COLORS[e.id] })),
+      tasks: data.tasks.filter((t) => COLORS[who(t)]).map((t) => ({ id: t['Task ID'], who: who(t), name: person(t['Agent Name']).name, title: t.Title, status: t.Status, started: t.Started, finished: t['Completion Time'] })),
+      open: openEmployee, ended: filmButton,
+    });
     filmButton();
-  } catch { $('.office-stage', box).innerHTML = '<p class="soft">This browser cannot show 3D. All tasks are on the <a href="#board">Board</a>.</p>'; $('#film').hidden = true; }
+  } catch (err) { console.warn('No 3D: ' + err.message); no3d = true; $('#office')?.remove(); }
 }
-const filmButton = () => { if ($('#film')) $('#film').textContent = office3d.filmRuns() ? 'Back to live' : 'Play the last work'; };
-// The film: all tasks finished on the last working day, in their real order.
-function lastWork() {
-  const list = data.tasks.filter((t) => t['Completion Time']).sort((a, b) => a['Completion Time'].localeCompare(b['Completion Time']));
-  const day = list.at(-1)?.['Completion Time'].slice(0, 10);
-  return list.filter((t) => t['Completion Time'].startsWith(day)).slice(-16).map((t) => ({ id: person(t['Agent Name']).id, name: person(t['Agent Name']).name, text: t.Title, time: t['Completion Time'].slice(0, 16) }));
+// The replay: all tasks finished today. Before the first task of the day: the last working day, with its date.
+function filmTasks() {
+  const list = data.tasks.filter((t) => t.Status === 'Completed' && t.Started && t['Completion Time'] && COLORS[person(t['Agent Name']).id]);
+  const day = list.map((t) => t['Completion Time'].slice(0, 10)).sort().at(-1) || '';
+  return { day, list: list.filter((t) => t['Completion Time'].startsWith(day)).map((t) => ({ who: person(t['Agent Name']).id, title: t.Title, started: t.Started, finished: t['Completion Time'] })) };
 }
+function filmButton() {
+  const b = $('#film');
+  if (!b) return;
+  const { day, list } = filmTasks();
+  b.hidden = !list.length;
+  b.textContent = office3d?.filmRuns() ? 'Back to live' : day === data.today ? 'Replay today' : `Replay ${day}`;
+}
+// The page of one employee: the card on the Team page.
+let teamCard = '';
+function openEmployee(id) {
+  office3d.closeFull();
+  teamCard = id;
+  if (pageName() === 'team') showCard(); else location.hash = 'team';
+}
+function showCard() {
+  const card = teamCard && $('#e-' + teamCard);
+  teamCard = '';
+  if (card) { card.scrollIntoView({ block: 'center' }); card.focus({ preventScroll: true }); card.classList.add('mark'); }
+}
+// Asks first. Then every free employee gets the daily task as a new real task.
+const freeEmployees = () => data.options.employees.filter((e) => !data.tasks.some((t) => t['Agent Name'] === e.title && ['Queued', 'In Progress'].includes(t.Status))).sort((a, b) => (a.id === 'project-manager') - (b.id === 'project-manager')); // the manager checks the others, so last
+function askAllTasks() {
+  const free = freeEmployees();
+  if (!free.length) return toast('Everybody has a task already.');
+  show('Give everyone a real task?', `<p>This makes ${free.length} real task${free.length > 1 ? 's' : ''} in the Google Sheet. The employees start at once.</p><ul>${free.map((e) => `<li><b>${safe(e.name)}</b>: ${safe(e.daily)}</li>`).join('')}</ul>${free.length < 8 ? '<p class="soft">Employees who have a task already are not on this list.</p>' : ''}<div class="row"><button class="main" id="all-yes" data-do="all-yes">Yes, start the work</button><button data-do="close">No</button></div>`);
+}
+async function giveAll(button) {
+  button.disabled = true;
+  const free = freeEmployees(), failed = [];
+  $('#box').close();
+  toast(`${free.length} real tasks are starting.`);
+  for (const e of free) { // one after the other, because the Sheet can save only one thing at a time
+    try { await api('tasks', 'POST', { description: e.daily, employee: e.title }); update(); } catch (err) { failed.push(`${e.name}: ${err.message}`); if (!data) return; }
+  }
+  if (failed.length) toast(`Not all tasks were given. ${failed.join(' ')}`);
+}
+
 // The menu shows who works now: 8 small doors.
 function crew() {
   const team = data.reports.today.team, n = team.filter((e) => e.active).length;
-  return `<div class="doors" aria-hidden="true">${team.map((e) => `<span class="gate white ${e.active ? 'open' : ''}"><i class="room"></i><i class="leaf"></i></span>`).join('')}</div><p>${n ? `${n} of ${team.length} working now` : 'Nobody is working right now'}</p>`;
+  return `<div class="doors" aria-hidden="true">${team.map((e) => `<span class="gate white ${e.active ? 'open' : ''}" style="${me(e.title)}"><i class="room"></i><i class="leaf"></i></span>`).join('')}</div><p>${n ? `${n} of ${team.length} working now` : 'Nobody is working right now'}</p>`;
 }
 // The 3D city: one house per employee. The height is the number of tasks completed this week.
 function city(team) {
   const max = Math.max(1, ...team.map((e) => e.completed));
   return `<section class="card"><h2>The city of this week</h2><p class="soft small">One house per employee. It grows with every completed task.</p>
-    <div class="city-box tilt"><div class="city"><div class="swing">${team.map((e, i) => `<span class="house-3d ${i % 2 ? 'odd' : ''} ${data.reports.today.team[i].active ? 'busy' : ''}" style="--i:${i};--h:${e.completed ? Math.round(18 + (e.completed / max) * 72) : 5}px" data-tip="${safe(`${person(e.title).name}, ${e.title}: ${e.completed} completed this week`)}"><i class="wall"></i><i class="wall side"></i><i class="roof">${e.completed}</i></span>`).join('')}<i class="car"></i><i class="car two"></i></div></div></div>
-    <ul class="names">${team.map((e, i) => `<li><i class="${i % 2 ? 'odd' : ''}"></i>${safe(person(e.title).name)}<b>${e.completed}</b></li>`).join('')}</ul></section>`;
+    <div class="city-box tilt"><div class="city"><div class="swing">${team.map((e, i) => `<span class="house-3d ${data.reports.today.team[i].active ? 'busy' : ''}" style="--i:${i};${me(e.title)};--h:${e.completed ? Math.round(18 + (e.completed / max) * 72) : 5}px" data-tip="${safe(`${person(e.title).name}, ${e.title}: ${e.completed} completed this week`)}"><i class="wall"></i><i class="wall side"></i><i class="roof">${e.completed}</i></span>`).join('')}<i class="car"></i><i class="car two"></i></div></div></div>
+    <ul class="names">${team.map((e, i) => `<li style="${me(e.title)}"><i></i>${safe(person(e.title).name)}<b>${e.completed}</b></li>`).join('')}</ul></section>`;
 }
 function latest() {
   const list = data.tasks.filter((t) => t['Completion Time']).sort((a, b) => b['Completion Time'].localeCompare(a['Completion Time'])).slice(0, 6);
-  return `<section class="card"><h2>Latest work</h2>${list.length ? `<ol class="latest">${list.map((t, i) => `<li style="--i:${i}"><button data-do="task" data-id="${safe(t['Task ID'])}"><b>${safe(person(t['Agent Name']).name)}</b> finished "${safe(t.Title)}"<small>${short(t['Completion Time'])}</small></button></li>`).join('')}</ol><a href="#board">See all tasks</a>` : '<p class="empty">No finished task yet. Press "New task" to start.</p>'}</section>`;
+  return `<section class="card"><h2>Latest work</h2>${list.length ? `<ol class="latest">${list.map((t, i) => `<li style="--i:${i};${me(t['Agent Name'])}"><button data-do="task" data-id="${safe(t['Task ID'])}"><b>${safe(person(t['Agent Name']).name)}</b> finished "${safe(t.Title)}"<small>${short(t['Completion Time'])}</small></button></li>`).join('')}</ol><a href="#board">See all tasks</a>` : '<p class="empty">No finished task yet. Press "New task" to start.</p>'}</section>`;
 }
 
 function board() {
@@ -219,7 +273,7 @@ function street() {
   return `<div class="street-box"><div class="street tilt">${data.reports.today.team.map((n, i) => {
     const e = person(n.title), done = week[i].completed;
     const words = `${n.active ? 'working now' : 'no task right now'}, ${n.completed} completed today, ${done} this week`;
-    return `<button class="shop ${n.active ? 'open' : done ? 'half' : ''} ${n.completed ? 'lit' : ''}" style="--i:${i}" data-do="talk" data-id="${e.id}" data-tip="${safe(`${e.title}: ${words}`)}" aria-label="${safe(`${e.name}, ${e.title}: ${words}. Open the chat.`)}">
+    return `<button class="shop ${n.active ? 'open' : done ? 'half' : ''} ${n.completed ? 'lit' : ''}" style="--i:${i};${me(n.title)}" data-do="talk" data-id="${e.id}" data-tip="${safe(`${e.title}: ${words}`)}" aria-label="${safe(`${e.name}, ${e.title}: ${words}. Open the chat.`)}">
       <i class="lamp"></i><span class="gate white"><i class="room">${done}</i><i class="leaf"></i></span><b>${safe(e.name)}</b><small>${safe(e.title)}</small></button>`;
   }).join('')}</div><p class="key">Door wide open: working now. Half open: finished tasks this week, the number is inside. Lamp on: finished a task today.</p></div>`;
 }
@@ -291,7 +345,7 @@ function barChart(title, rows, unit) {
 function team() {
   return `<div><h1>Team</h1><p class="soft" style="margin:4px 0 0">One Project Manager and seven specialists.</p></div><div class="team">${data.reports.today.team.map((n, i) => {
     const e = person(n.title), week = data.reports.week.team[i];
-    return `<section class="card person tilt" style="--i:${i}"><header><span class="face">${safe(e.name[0])}</span><div><h2>${safe(e.title)}</h2><span class="soft">${safe(e.name)}</span></div></header>
+    return `<section class="card person tilt" id="e-${e.id}" tabindex="-1" style="--i:${i};${me(n.title)}"><header><span class="face">${safe(e.name[0])}</span><div><h2>${safe(e.title)}</h2><span class="soft">${safe(e.name)}</span></div></header>
       <p>${safe(e.does)}</p><p><span class="badge ${n.active ? 'InProgress' : ''}">${n.active ? 'Active' : 'Idle'}</span> ${n.current ? safe(`${n.current.id} ${n.current.title}`) : '<span class="soft">No task right now</span>'}</p>
       <dl><dt>Results made today</dt><dd>${n.outputsToday}</dd><dt>Completed today</dt><dd>${n.completed}</dd><dt>Completed this week</dt><dd>${week.completed}</dd><dt>Pending</dt><dd>${n.pending}</dd><dt>Blocked</dt><dd>${n.blocked}</dd></dl>
       <div class="row"><button data-do="new-task" data-employee="${safe(e.title)}">Give a task</button><button data-do="talk" data-id="${e.id}">Chat</button></div></section>`;
@@ -307,7 +361,7 @@ function chat() {
   <div class="hints" role="group" aria-label="Example questions">${HINTS.map((h) => `<button data-do="hint">${safe(h)}</button>`).join('')}</div>
   <form class="send" id="send"><input id="message" aria-label="Your message" placeholder="Write a message to ${safe(e.name)}" maxlength="2000" autocomplete="off" value="${safe(drafts[chatWith] || '')}"><button class="main">Send</button></form><p class="soft small">The Sheet is public. Do not write names, phones or emails of private people.</p></section></div>`;
 }
-const peopleHtml = () => data.reports.today.team.map((n) => { const e = person(n.title); return `<button data-do="talk" data-id="${e.id}" aria-pressed="${e.id === chatWith}"><span class="face">${safe(e.name[0])}</span><span>${safe(e.title)}<br><span class="soft small">${n.active ? 'Active' : 'Idle'}</span></span></button>`; }).join('');
+const peopleHtml = () => data.reports.today.team.map((n) => { const e = person(n.title); return `<button data-do="talk" data-id="${e.id}" aria-pressed="${e.id === chatWith}" style="${me(n.title)}"><span class="face">${safe(e.name[0])}</span><span>${safe(e.title)}<br><span class="soft small">${n.active ? 'Active' : 'Idle'}</span></span></button>`; }).join('');
 function drawPeople() {
   const had = document.activeElement?.closest('.people') && document.activeElement.dataset.id;
   $('.people').innerHTML = peopleHtml();
@@ -422,7 +476,9 @@ const DO = {
   clear: () => { for (const k in FILTERS) FILTERS[k] = ''; draw(false); }, more: (b) => { more[b.dataset.status] = (more[b.dataset.status] || SHOW) + 24; draw(false); },
   report: (b) => { reportName = b.dataset.name; draw(true); $('#r-' + reportName).focus(); }, csv, print: () => print(),
   talk: (b) => { chatWith = b.dataset.id; if (pageName() === 'chat') { draw(true); $('#message').focus(); } else location.hash = 'chat'; },
-  film: () => { office3d?.startFilm(office3d.filmRuns() ? [] : lastWork()); if (office3d) filmButton(); },
+  film: () => { if (!office3d) return; const { list, day } = filmTasks(); if (office3d.filmRuns()) office3d.stopFilm(); else office3d.startFilm(list, day); filmButton(); },
+  sound: (b) => { if (!office3d) return; const on = office3d.toggleSound(); b.textContent = on ? 'Sound: on' : 'Sound: off'; b.setAttribute('aria-pressed', on); },
+  'all-tasks': askAllTasks, 'all-yes': giveAll,
   hint: (b) => { $('#message').value = drafts[chatWith] = b.textContent; $('#message').focus(); },
   copy: async (b) => { try { await navigator.clipboard.writeText(data.records.find((x) => x['Record ID'] === b.dataset.id).Notes); toast('Copied.'); } catch { toast('Copy did not work. Select the text and copy it yourself.'); } },
 };
