@@ -63,12 +63,17 @@ const onSubmit = (id, work) => $(id).addEventListener('submit', async (e) => {
   } catch (err) { $('.error', form).textContent = err.message; }
   button.disabled = false;
 });
-onSubmit('#login-form', async (values) => { await api('login', 'POST', values); start(); });
+onSubmit('#login-form', async (values) => {
+  await api('login', 'POST', values);
+  $('#login').classList.add('open'); // the two doors open, then the board appears
+  await new Promise((r) => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 750));
+  $('#login').classList.remove('open');
+  start();
+});
 onSubmit('#code-form', async (values) => { const r = await api('password', 'POST', values); showForm('#reset-form', r.message); });
 onSubmit('#reset-form', async (values) => { const r = await api('password', 'PATCH', values); $('#login-form').reset(); showForm('#login-form', r.message); });
+document.addEventListener('click', (e) => { const eye = e.target.closest('.eye'); if (eye) see(eye, eye.getAttribute('aria-pressed') !== 'true'); });
 $('#login').addEventListener('click', (e) => {
-  const eye = e.target.closest('.eye');
-  if (eye) see(eye, eye.getAttribute('aria-pressed') !== 'true');
   if (e.target.id === 'forgot') { $('#code-name').value = $('#login-name').value; showForm('#code-form'); }
   if (e.target.closest('.back')) showForm('#login-form');
 });
@@ -123,22 +128,25 @@ function draw(first) {
   const again = active && (active.id ? '#' + active.id : active.dataset.id ? `[data-id="${active.dataset.id}"]` : null);
   document.title = `${name[0].toUpperCase() + name.slice(1)} | ${data.agency}`;
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + name);
+  $('#tip').hidden = true;
+  $('#page').classList.toggle('fresh', Boolean(first)); // things move only when a page opens, not at every update
   $('#page').innerHTML = PAGES[name]();
   if (again) $('#page ' + again)?.focus({ preventScroll: true });
   if (name === 'chat') openChat();
 }
 addEventListener('hashchange', () => { draw(true); scrollTo(0, 0); });
 
-const numbers = (list) => `<dl class="numbers">${list.map(([label, n, alert]) => `<div class="${alert && n ? 'alert' : ''}"><dt>${label}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
+const numbers = (list) => `<dl class="numbers">${list.map(([label, n, alert, note]) => `<div class="${alert && n ? 'alert' : ''}"><dt>${label}${note ? `<small>${note}</small>` : ''}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
 
 function board() {
-  const r = data.reports.today;
+  const r = data.reports.today, w = data.reports.week;
   const list = data.tasks.filter((t) => (!FILTERS.employee || t['Agent Name'] === FILTERS.employee) && (!FILTERS.status || t.Status === FILTERS.status) && (!FILTERS.priority || t.Priority === FILTERS.priority) && (!FILTERS.date || [t.Timestamp, t['Completion Time']].some((d) => d.startsWith(FILTERS.date)))).reverse();
   const filtered = Object.values(FILTERS).some(Boolean);
   const columns = FILTERS.status ? [FILTERS.status] : data.options.statuses;
   return `
-  <div class="top"><div><h1>Board</h1><p class="soft">Live from the Google Sheet. Last update <span id="clock">${data.now.slice(11, 16)}</span></p></div><button class="main" data-do="new-task">New task</button></div>
-  ${numbers([['Completed today', r.completed], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads]])}
+  <section class="hero"><div class="hello"><h1>Board</h1><p>Live from the Google Sheet.<br>Last update <span id="clock">${data.now.slice(11, 16)}</span></p><button class="main" data-do="new-task">New task</button></div>${street()}</section>
+  ${numbers([['Completed today', r.completed, false, `${w.completed} this week`], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads, false, `${w.leads} this week`]])}
+  <div class="three">${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}${ring()}</div>
   <div class="filters">
     <label>Employee <select id="f-employee">${options(people(), FILTERS.employee, 'All employees')}</select></label>
     <label>Status <select id="f-status">${options(data.options.statuses, FILTERS.status, 'All statuses')}</select></label>
@@ -149,6 +157,30 @@ function board() {
   ${!data.tasks.length ? '<p class="empty">There is no task yet. Press "New task" and choose an employee. A good first task: "Find 5 new leads" for the Opening Scout.</p>'
     : !list.length ? '<p class="empty">No task fits these filters. Press "Clear filters" to see all tasks.</p>'
       : `<div class="board" ${columns.length === 1 ? 'style="grid-template-columns:1fr"' : ''}>${columns.map((s) => column(s, list.filter((t) => t.Status === s))).join('')}</div>`}`;
+}
+// The street: one door per employee. All of it is real: wide open = works now, half open = finished tasks this week, lamp on = finished a task today.
+function street() {
+  const week = data.reports.week.team;
+  return `<div class="street-box"><div class="street tilt">${data.reports.today.team.map((n, i) => {
+    const e = person(n.title), done = week[i].completed;
+    const words = `${n.active ? 'working now' : 'no task right now'}, ${n.completed} completed today, ${done} this week`;
+    return `<button class="shop ${n.active ? 'open' : done ? 'half' : ''} ${n.completed ? 'lit' : ''}" style="--i:${i}" data-do="talk" data-id="${e.id}" data-tip="${safe(`${e.title}: ${words}`)}" aria-label="${safe(`${e.name}, ${e.title}: ${words}. Open the chat.`)}">
+      <i class="lamp"></i><span class="gate white"><i class="room">${done}</i><i class="leaf"></i></span><b>${safe(e.name)}</b><small>${safe(e.title)}</small></button>`;
+  }).join('')}</div><p class="key">Door wide open: working now. Half open: finished tasks this week, the number is inside. Lamp on: finished a task today.</p></div>`;
+}
+// The ring: how many tasks have each status now.
+function ring() {
+  const all = data.tasks.length;
+  let start = 0;
+  const parts = data.options.statuses.map((s) => {
+    const n = data.tasks.filter((t) => t.Status === s).length, size = all ? (n / all) * 100 : 0;
+    const part = { s, n, size, start, percent: Math.round(size) };
+    start += size;
+    return part;
+  });
+  const gap = parts.filter((p) => p.n).length > 1 ? 1 : 0;
+  return `<section class="card"><h2>Tasks by status</h2><div class="ring"><svg viewBox="0 0 120 120" role="img" aria-label="${parts.map((p) => `${p.s}: ${p.n}`).join(', ')}"><circle class="track" cx="60" cy="60" r="48"/>${parts.filter((p) => p.n).map((p) => `<circle class="${cls(p.s)}" data-tip="${p.s}: ${p.n} of ${all} tasks (${p.percent}%)" cx="60" cy="60" r="48" pathLength="100" stroke-dasharray="${p.size - gap} ${100 - p.size + gap}" stroke-dashoffset="${-p.start}"/>`).join('')}<text x="60" y="62">${all}</text><text class="under" x="60" y="80">${all === 1 ? 'task' : 'tasks'}</text></svg>
+    <ul>${parts.map((p) => `<li class="${cls(p.s)}"><i></i>${p.s}<b>${p.n}</b></li>`).join('')}</ul></div></section>`;
 }
 const SHOW = 12;
 const more = {};
@@ -163,16 +195,16 @@ function reports() {
   const inside = (d) => d && d.slice(0, 10) >= r.from && d.slice(0, 10) <= r.to;
   const leads = data.records.filter((x) => x.Type === 'Lead' && inside(x.Created)).reverse();
   const posts = data.records.filter((x) => (x.Type === 'Post' || x.Type === 'Offer') && (inside(x.Created) || inside(x['Published At']))).reverse();
-  const max = Math.max(1, ...r.team.map((e) => e.completed));
   return `
   <div class="top"><div><h1>${reportName === 'today' ? 'Daily' : 'Weekly'} report</h1><p class="soft">${r.from === r.to ? r.from : `${r.from} to ${r.to}`}</p></div>
     <div class="row no-print"><div class="switch"><button id="r-today" data-do="report" data-name="today" aria-pressed="${reportName === 'today'}">Today</button><button id="r-week" data-do="report" data-name="week" aria-pressed="${reportName === 'week'}">This week</button></div>
     <button data-do="csv">Download CSV</button><button data-do="print">Print or save PDF</button></div></div>
   ${numbers([['Tasks completed', r.completed], ['In progress now', r.inProgress], ['Waiting now', r.queued], ['Blocked now', r.blocked, true], ['New leads', r.leads], ['Posts drafted', r.drafts], ['Posts published', r.published]])}
   <div class="two">
-    <section class="card"><h2>Completed tasks per employee</h2><div class="bars">${r.team.map((e) => `<span>${e.title}</span><i style="width:${(e.completed / max) * 100}%"></i><b>${e.completed}</b>`).join('')}</div></section>
-    ${dayChart('Completed tasks, last 7 days', r.days, 'completed')}
-    ${dayChart('New leads, last 7 days', r.days, 'leads')}
+    ${barChart('Completed tasks per employee', r.team.map((e) => [e.title, e.completed, e.completed]), 'completed')}
+    ${barChart('Average time per task', r.team.map((e) => [e.title, e.average || 0, e.averageText]), 'per task')}
+    ${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}
+    ${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}
   </div>
   <section class="card"><h2>Employees</h2><div class="scroll" tabindex="0" role="region" aria-label="Employees"><table><thead><tr><th>Employee<th class="n">Completed<th class="n">Pending<th class="n">Blocked<th>Average time<th>KPIs</tr></thead><tbody>
     ${r.team.map((e) => `<tr><td><b>${e.title}</b><td class="n">${e.completed}<td class="n">${e.pending}<td class="n">${e.blocked}<td>${e.averageText}<td>${e.kpis.map((k) => `${k.label}: <b>${k.value}</b>`).join('<br>')}</tr>`).join('')}</tbody></table></div></section>
@@ -182,17 +214,25 @@ function reports() {
     ${posts.map((p) => `<tr><td><b>${safe(p.Name)}</b><br><span class="soft small">${safe(p['Record ID'])}</span><td>${safe(p.Platform || 'Offer')}<td>${safe(p.Status)}<td>${short(p['Published At'] || p.Created)}${p['Published Link'] ? '<br>' + link(p['Published Link'], 'Open post') : ''}<td class="no-print"><button data-do="post" data-id="${safe(p['Record ID'])}">Open</button></tr>`).join('')}</tbody></table></div>` : `<p class="empty">No posts ${r.label}. Give the Content Writer a task, for example "Write 3 LinkedIn posts about our new service".</p>`}</section>`;
 }
 const link = (url, text) => (/^https:\/\//.test(url) ? `<a href="${safe(url)}" target="_blank" rel="noopener">${text}</a>` : '');
-function dayChart(title, days, key) {
+// Two kinds of graphs. The longest bar is the biggest number, all others are a part of it.
+function dayChart(title, days, key, unit) {
   const max = Math.max(1, ...days.map((d) => d[key]));
-  return `<section class="card"><h2>${title}</h2><div class="days">${days.map((d) => `<div><span>${d[key]}<i style="height:${(d[key] / max) * 82}%"></i></span>${new Date(d.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}<br>${Number(d.day.slice(8))}</div>`).join('')}</div></section>`;
+  return `<section class="card"><h2>${title}</h2><div class="days">${days.map((d, i) => {
+    const date = new Date(d.day + 'T12:00:00');
+    return `<div style="--i:${i}" class="${d.day === data.today ? 'now' : ''}" data-tip="${date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}: ${d[key]} ${unit}"><span><b>${d[key]}</b><i style="height:${(d[key] / max) * 80}%"></i></span><small>${date.toLocaleDateString('en-GB', { weekday: 'short' })}<br>${Number(d.day.slice(8))}</small></div>`;
+  }).join('')}</div></section>`;
+}
+function barChart(title, rows, unit) {
+  const max = Math.max(...rows.map((r) => r[1])) || 1;
+  return `<section class="card"><h2>${title}</h2><div class="bars ${unit === 'completed' ? '' : 'wide'}">${rows.map(([name, n, text], i) => `<div style="--i:${i}" data-tip="${name}: ${text} ${text === 'no data yet' ? '' : unit}"><span>${name}</span><u><i style="width:${(n / max) * 100}%"></i></u><b>${text}</b></div>`).join('')}</div></section>`;
 }
 
 function team() {
-  return `<div><h1>Team</h1><p class="soft" style="margin:4px 0 0">One Project Manager and seven specialists.</p></div><div class="team">${data.reports.today.team.map((n) => {
-    const e = person(n.title);
-    return `<section class="card person"><header><span class="face">${safe(e.name[0])}</span><div><h2>${safe(e.title)}</h2><span class="soft">${safe(e.name)}</span></div></header>
+  return `<div><h1>Team</h1><p class="soft" style="margin:4px 0 0">One Project Manager and seven specialists.</p></div><div class="team">${data.reports.today.team.map((n, i) => {
+    const e = person(n.title), week = data.reports.week.team[i];
+    return `<section class="card person tilt" style="--i:${i}"><header><span class="face">${safe(e.name[0])}</span><div><h2>${safe(e.title)}</h2><span class="soft">${safe(e.name)}</span></div></header>
       <p>${safe(e.does)}</p><p><span class="badge ${n.active ? 'InProgress' : ''}">${n.active ? 'Active' : 'Idle'}</span> ${n.current ? safe(`${n.current.id} ${n.current.title}`) : '<span class="soft">No task right now</span>'}</p>
-      <dl><dt>Results made today</dt><dd>${n.outputsToday}</dd><dt>Completed today</dt><dd>${n.completed}</dd><dt>Pending</dt><dd>${n.pending}</dd><dt>Blocked</dt><dd>${n.blocked}</dd></dl>
+      <dl><dt>Results made today</dt><dd>${n.outputsToday}</dd><dt>Completed today</dt><dd>${n.completed}</dd><dt>Completed this week</dt><dd>${week.completed}</dd><dt>Pending</dt><dd>${n.pending}</dd><dt>Blocked</dt><dd>${n.blocked}</dd></dl>
       <div class="row"><button data-do="new-task" data-employee="${safe(e.title)}">Give a task</button><button data-do="talk" data-id="${e.id}">Chat</button></div></section>`;
   }).join('')}</div>`;
 }
@@ -266,6 +306,17 @@ function newTask(employee = 'Project Manager') {
     <p class="error" role="alert"></p><button class="main">Give task</button></form>`);
   $('#task-form textarea').focus();
 }
+// The Boss writes an own password. It has no end date.
+function ownPassword() {
+  const eye = $('#login .eye').outerHTML;
+  show('Your own password', `<form id="own-password" class="box" style="padding:0">
+    <p class="soft">It works on all devices and has no end date. Your username is <b>${safe(data.username)}</b>. Your Gmail works too.</p>
+    <input name="username" autocomplete="username" value="${safe(data.username)}" hidden>
+    <label for="old-password">Password you use now</label><div class="secret"><input id="old-password" name="old" type="password" autocomplete="current-password" required>${eye}</div>
+    <label for="new-password">New password, 10 characters or more</label><div class="secret"><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>${eye}</div>
+    <p class="error" role="alert"></p><button class="main">Save my password</button></form>`);
+  $('#old-password').focus();
+}
 async function showTask(id) {
   const t = data.tasks.find((x) => x['Task ID'] === id);
   if (!t) return;
@@ -284,13 +335,13 @@ function showPost(id) {
   ${p.Type !== 'Post' ? '' : p.Status === 'Published' ? `<p>Published ${short(p['Published At'])}. ${link(p['Published Link'], 'Open post')}</p>` : `<form id="publish" data-id="${id}" class="box" style="padding:16px 0 0;border-top:1px solid var(--line)"><h3>Did you post it?</h3><div class="fields"><label>Platform <select name="platform">${options(data.options.platforms, p.Platform)}</select></label><label>Link of the post <input name="link" type="url" required placeholder="https://"></label></div><p class="error" role="alert"></p><div><button class="main">Mark as published</button></div></form>`}`);
 }
 // All forms inside the window work the same way.
-const SEND = { 'task-form': (v) => api('tasks', 'POST', v), retry: (v, id) => api('tasks', 'PATCH', { id, ...v }), publish: (v, id) => api('posts', 'POST', { id, ...v }) };
-const DONE = { 'task-form': (r) => `Task ${r.id} was given.`, retry: (r) => `${r.id} starts again.`, publish: () => 'Saved as published.' };
+const SEND = { 'own-password': (v) => api('password', 'PUT', v), 'task-form': (v) => api('tasks', 'POST', v), retry: (v, id) => api('tasks', 'PATCH', { id, ...v }), publish: (v, id) => api('posts', 'POST', { id, ...v }) };
+const DONE = { 'own-password': (r) => r.message, 'task-form': (r) => `Task ${r.id} was given.`, retry: (r) => `${r.id} starts again.`, publish: () => 'Saved as published.' };
 $('#box').addEventListener('submit', async (e) => {
   const send = SEND[e.target.id];
   if (!send) return;
   e.preventDefault();
-  const form = e.target, button = $('button', form);
+  const form = e.target, button = $('.main', form);
   button.disabled = true; $('.error', form).textContent = '';
   try {
     const r = await send(Object.fromEntries(new FormData(form)), form.dataset.id);
@@ -314,8 +365,8 @@ function csv() {
 
 /* ---------- all clicks ---------- */
 const DO = {
-  'new-task': (b) => newTask(b.dataset.employee), task: (b) => showTask(b.dataset.id), post: (b) => showPost(b.dataset.id), close: () => $('#box').close(), reload: () => update(),
-  clear: () => { for (const k in FILTERS) FILTERS[k] = ''; draw(true); }, more: (b) => { more[b.dataset.status] = (more[b.dataset.status] || SHOW) + 24; draw(true); },
+  'own-password': ownPassword, 'new-task': (b) => newTask(b.dataset.employee), task: (b) => showTask(b.dataset.id), post: (b) => showPost(b.dataset.id), close: () => $('#box').close(), reload: () => update(),
+  clear: () => { for (const k in FILTERS) FILTERS[k] = ''; draw(false); }, more: (b) => { more[b.dataset.status] = (more[b.dataset.status] || SHOW) + 24; draw(false); },
   report: (b) => { reportName = b.dataset.name; draw(true); $('#r-' + reportName).focus(); }, csv, print: () => print(),
   talk: (b) => { chatWith = b.dataset.id; if (pageName() === 'chat') { draw(true); $('#message').focus(); } else location.hash = 'chat'; },
   hint: (b) => { $('#message').value = drafts[chatWith] = b.textContent; $('#message').focus(); },
@@ -323,6 +374,30 @@ const DO = {
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) DO[b.dataset.do](b); });
 document.addEventListener('change', (e) => { if (e.target.id === 'f-date' && e.target.value && e.target.value < '2000') return; /* the year is not finished */ if (e.target.id.startsWith('f-')) { FILTERS[e.target.id.slice(2)] = e.target.value; draw(false); } });
+
+/* ---------- small moves ---------- */
+// The small text beside the mouse, for everything with data-tip.
+const tip = (e) => {
+  const b = e.target.closest?.('[data-tip]'), box = $('#tip');
+  box.hidden = !b;
+  if (!b) return;
+  box.textContent = b.dataset.tip;
+  const r = b.getBoundingClientRect(), half = box.offsetWidth / 2;
+  box.style.left = Math.min(innerWidth - half - 8, Math.max(half + 8, r.left + r.width / 2)) + 'px';
+  box.style.top = Math.max(8, r.top - box.offsetHeight - 6) + 'px';
+};
+document.addEventListener('pointerover', tip);
+document.addEventListener('focusin', tip);
+addEventListener('scroll', () => { $('#tip').hidden = true; }, { passive: true });
+// 3D: things with class "tilt" turn a little to the mouse. The CSS uses --x and --y (from -1 to 1).
+document.addEventListener('pointermove', (e) => {
+  const now = e.pointerType === 'mouse' ? e.target.closest?.('.tilt') : null;
+  for (const t of document.querySelectorAll('.tilt[style*="--x"]')) if (t !== now) { t.style.removeProperty('--x'); t.style.removeProperty('--y'); }
+  if (!now) return;
+  const r = now.getBoundingClientRect();
+  now.style.setProperty('--x', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(2));
+  now.style.setProperty('--y', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(2));
+});
 
 const themeName = () => { $('#theme').textContent = document.documentElement.dataset.theme === 'dark' ? 'Light' : 'Dark'; };
 $('#theme').addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); themeName(); });

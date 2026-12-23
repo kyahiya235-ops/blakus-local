@@ -15,6 +15,7 @@
   <noscript>This website needs JavaScript. Please turn it on in your browser.</noscript>
 
   <main id="login" hidden>
+    <div class="scene tilt" aria-hidden="true"><div class="house"><span class="gate white"><i class="room"></i><i class="leaf"></i></span><span class="gate sun"><i class="room"></i><i class="leaf"></i></span></div></div>
     <form id="login-form">
       <img src="/logo.svg" alt="" width="64" height="64">
       <h1>Blakus Local</h1>
@@ -62,6 +63,7 @@
       <div class="tools">
         <a id="sheet-link" target="_blank" rel="noopener">Google Sheet</a>
         <button id="theme" type="button">Dark</button>
+        <button type="button" data-do="own-password">Password</button>
         <button id="logout" type="button">Log out</button>
       </div>
     </header>
@@ -70,6 +72,7 @@
   </div>
 
   <dialog id="box" aria-labelledby="box-title"></dialog>
+  <div id="tip" hidden></div>
   <p id="toast" role="status"></p>
 </body>
 </html>

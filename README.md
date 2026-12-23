@@ -72,7 +72,7 @@ Follow `docs/SETUP.md`: Google Sheet, GitHub, Vercel, start of the daily emails.
 | Environment variable | What it is |
 |---|---|
 | `BOSS_USERNAME`, `BOSS_EMAIL` | the two names that work for the login |
-| `BOSS_PASSWORD` | the first password. After `npm run password` or "Forgot password?" the new one counts |
+| `BOSS_PASSWORD` | the first password. After "Password" on the website, "Forgot password?" or `npm run password` the new one counts |
 | `SESSION_SECRET` | signs the login cookie, 32 characters or more |
 | `SHEET_WEBHOOK_URL` | the link of the Apps Script web app |
 | `WEBHOOK_SECRET` | the password between the server and the Sheet |

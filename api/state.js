@@ -16,7 +16,7 @@ export const GET = bossOnly(async () => {
   const from = addDays(day(), -60);
   const recent = (list) => list.filter((r) => r.Created >= from || r['Published At'] >= from);
   return json({
-    agency: AGENCY, now: stamp(), today: day(),
+    agency: AGENCY, username: process.env.BOSS_USERNAME, now: stamp(), today: day(),
     options: { statuses: STATUSES, priorities: PRIORITIES, platforms: PLATFORMS, employees: EMPLOYEES.map(({ id, name, title, does }) => ({ id, name, title, does })) },
     tasks: state.tasks.filter((t) => t.Status !== 'Completed' || t['Completion Time'] >= from), records: recent(state.records), outputs: recent(state.outputs), reports,
     sheetUrl: process.env.SHEET_URL || state.sheetUrl,
