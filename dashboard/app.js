@@ -121,12 +121,12 @@ async function load() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data) update(); });
 
 /* ---------- pages ---------- */
-const PAGES = { board, reports, chat, team };
-const pageName = () => (PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'board');
+const PAGES = { home, board, reports, chat, team };
+const pageName = () => (PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'home');
 function draw(first) {
   if (!data) return;
   const name = pageName();
-  if (!first && name === 'chat' && $('#messages')) return drawPeople(); // do not disturb typing
+  if (!first && name === 'chat' && $('#messages')) { $('#crew').innerHTML = crew(); return drawPeople(); } // do not disturb typing
   // keep the place and the focus of the reader
   const active = document.activeElement?.closest?.('#page') ? document.activeElement : null;
   const again = active && (active.id ? '#' + active.id : active.dataset.id ? `[data-id="${active.dataset.id}"]` : null);
@@ -135,6 +135,7 @@ function draw(first) {
   const old = readNumbers();
   $('#tip').hidden = true;
   $('#page').classList.toggle('fresh', Boolean(first)); // things move only when a page opens, not at every update
+  $('#crew').innerHTML = crew();
   $('#page').innerHTML = PAGES[name]();
   countNumbers(old, first);
   watchCards();
@@ -145,15 +146,37 @@ addEventListener('hashchange', () => smooth(() => { draw(true); scrollTo(0, 0); 
 
 const numbers = (list) => `<dl class="numbers">${list.map(([label, n, alert, note]) => `<div class="${alert && n ? 'alert' : ''}"><dt>${label}${note ? `<small>${note}</small>` : ''}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
 
+function home() {
+  const r = data.reports.today, w = data.reports.week, hour = Number(data.now.slice(11, 13));
+  return `
+  <section class="hero">${sky()}<div class="hello"><h1>Good ${hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, Boss</h1><p><i class="live"></i>Live from the Google Sheet.<br>Last update <span id="clock">${data.now.slice(11, 16)}</span></p><button class="main" data-do="new-task">New task</button></div>${street()}</section>
+  ${numbers([['Completed today', r.completed, false, `${w.completed} this week`], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads, false, `${w.leads} this week`]])}
+  <div class="mix">${city(w.team)}${latest()}</div>
+  <div class="three">${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}${ring()}</div>`;
+}
+// The menu shows who works now: 8 small doors.
+function crew() {
+  const team = data.reports.today.team, n = team.filter((e) => e.active).length;
+  return `<div class="doors" aria-hidden="true">${team.map((e) => `<span class="gate white ${e.active ? 'open' : ''}"><i class="room"></i><i class="leaf"></i></span>`).join('')}</div><p>${n ? `${n} of ${team.length} working now` : 'Nobody is working right now'}</p>`;
+}
+// The 3D city: one house per employee. The height is the number of tasks completed this week.
+function city(team) {
+  const max = Math.max(1, ...team.map((e) => e.completed));
+  return `<section class="card"><h2>The city of this week</h2><p class="soft small">One house per employee. It grows with every completed task.</p>
+    <div class="city-box tilt"><div class="city"><div class="swing">${team.map((e, i) => `<span class="house-3d ${i % 2 ? 'odd' : ''} ${data.reports.today.team[i].active ? 'busy' : ''}" style="--i:${i};--h:${e.completed ? Math.round(18 + (e.completed / max) * 72) : 5}px" data-tip="${safe(`${person(e.title).name}, ${e.title}: ${e.completed} completed this week`)}"><i class="wall"></i><i class="wall side"></i><i class="roof">${e.completed}</i></span>`).join('')}<i class="car"></i><i class="car two"></i></div></div></div>
+    <ul class="names">${team.map((e, i) => `<li><i class="${i % 2 ? 'odd' : ''}"></i>${safe(person(e.title).name)}<b>${e.completed}</b></li>`).join('')}</ul></section>`;
+}
+function latest() {
+  const list = data.tasks.filter((t) => t['Completion Time']).sort((a, b) => b['Completion Time'].localeCompare(a['Completion Time'])).slice(0, 6);
+  return `<section class="card"><h2>Latest work</h2>${list.length ? `<ol class="latest">${list.map((t, i) => `<li style="--i:${i}"><button data-do="task" data-id="${safe(t['Task ID'])}"><b>${safe(person(t['Agent Name']).name)}</b> finished "${safe(t.Title)}"<small>${short(t['Completion Time'])}</small></button></li>`).join('')}</ol><a href="#board">See all tasks</a>` : '<p class="empty">No finished task yet. Press "New task" to start.</p>'}</section>`;
+}
+
 function board() {
-  const r = data.reports.today, w = data.reports.week;
   const list = data.tasks.filter((t) => (!FILTERS.employee || t['Agent Name'] === FILTERS.employee) && (!FILTERS.status || t.Status === FILTERS.status) && (!FILTERS.priority || t.Priority === FILTERS.priority) && (!FILTERS.date || [t.Timestamp, t['Completion Time']].some((d) => d.startsWith(FILTERS.date)))).reverse();
   const filtered = Object.values(FILTERS).some(Boolean);
   const columns = FILTERS.status ? [FILTERS.status] : data.options.statuses;
   return `
-  <section class="hero">${sky()}<div class="hello"><h1>Board</h1><p><i class="live"></i>Live from the Google Sheet.<br>Last update <span id="clock">${data.now.slice(11, 16)}</span></p><button class="main" data-do="new-task">New task</button></div>${street()}</section>
-  ${numbers([['Completed today', r.completed, false, `${w.completed} this week`], ['In progress', r.inProgress], ['Waiting', r.queued], ['Blocked', r.blocked, true], ['Late', r.late, true], ['New leads today', r.leads, false, `${w.leads} this week`]])}
-  <div class="three">${dayChart('Completed tasks, last 7 days', r.days, 'completed', 'completed')}${dayChart('New leads, last 7 days', r.days, 'leads', 'new leads')}${ring()}</div>
+  <div class="top"><div><h1>Board</h1><p class="soft"><i class="live"></i>Live from the Google Sheet. Last update <span id="clock">${data.now.slice(11, 16)}</span></p></div><button class="main" data-do="new-task">New task</button></div>
   <div class="filters">
     <label>Employee <select id="f-employee">${options(people(), FILTERS.employee, 'All employees')}</select></label>
     <label>Status <select id="f-status">${options(data.options.statuses, FILTERS.status, 'All statuses')}</select></label>
@@ -207,6 +230,7 @@ function reports() {
     <div class="row no-print"><div class="switch"><button id="r-today" data-do="report" data-name="today" aria-pressed="${reportName === 'today'}">Today</button><button id="r-week" data-do="report" data-name="week" aria-pressed="${reportName === 'week'}">This week</button></div>
     <button data-do="csv">Download CSV</button><button data-do="print">Print or save PDF</button></div></div>
   ${numbers([['Tasks completed', r.completed], ['In progress now', r.inProgress], ['Waiting now', r.queued], ['Blocked now', r.blocked, true], ['New leads', r.leads], ['Posts drafted', r.drafts], ['Posts published', r.published]])}
+  ${way(r, leads, data.records.filter((x) => x.Type === 'Post' && inside(x.Created)))}
   <div class="two">
     ${barChart('Completed tasks per employee', r.team.map((e) => [e.title, e.completed, e.completed]), 'completed')}
     ${barChart('Average time per task', r.team.map((e) => [e.title, e.average || 0, e.averageText]), 'per task')}
@@ -219,6 +243,11 @@ function reports() {
     ${leads.map((l) => `<tr><td><b>${safe(l.Name)}</b><br><span class="soft small">${safe(l.Company)}, ${safe(l['Record ID'])}</span><td>${safe(l.Place)}<td>${safe(l.Status)}<td>${safe(l.Notes)}<td>${link(l.Source, 'Register')}</tr>`).join('')}</tbody></table></div>` : `<p class="empty">No new leads ${r.label}. Give the Opening Scout a task: "Find 5 new leads".</p>`}</section>
   <section class="card"><h2>Posts and offers (${posts.length})</h2><p class="soft small">All texts are drafts. Post them yourself, then add the link here. Only then a post counts as published.</p>${posts.length ? `<div class="scroll" tabindex="0" role="region" aria-label="Posts and offers"><table><thead><tr><th>Title<th>Platform<th>Status<th>Time<th class="no-print"></tr></thead><tbody>
     ${posts.map((p) => `<tr><td><b>${safe(p.Name)}</b><br><span class="soft small">${safe(p['Record ID'])}</span><td>${safe(p.Platform || 'Offer')}<td>${safe(p.Status)}<td>${short(p['Published At'] || p.Created)}${p['Published Link'] ? '<br>' + link(p['Published Link'], 'Open post') : ''}<td class="no-print"><button data-do="post" data-id="${safe(p['Record ID'])}">Open</button></tr>`).join('')}</tbody></table></div>` : `<p class="empty">No posts ${r.label}. Give the Content Writer a task, for example "Write 3 LinkedIn posts about our new service".</p>`}</section>`;
+}
+// The way of the work: how far the leads and the posts of this period have come.
+function way(r, leads, posts) {
+  const row = (name, steps) => `<div class="way"><h3>${name}</h3><ol>${steps.map(([label, n], i) => `<li style="--i:${i}" class="${n ? 'on' : ''}"><b>${n}</b><span>${label}</span></li>`).join('')}</ol></div>`;
+  return `<section class="card"><h2>The way of the work</h2>${row('Leads', [['Found', leads.length], ['Checked online', leads.filter((l) => l.Status !== 'New').length], ['Offer drafted', leads.filter((l) => l.Status === 'Offer drafted').length]])}${row('Posts', [['Drafted', posts.length], ['Passed the check', posts.filter((p) => p.Status === 'Approved' || p.Status === 'Published').length], ['Published', r.published]])}</section>`;
 }
 const link = (url, text) => (/^https:\/\//.test(url) ? `<a href="${safe(url)}" target="_blank" rel="noopener">${text}</a>` : '');
 // Two kinds of graphs. The longest bar is the biggest number, all others are a part of it.
@@ -249,7 +278,7 @@ const HINTS = ['How many projects/tasks are currently running?', 'What is the st
 function chat() {
   const e = data.options.employees.find((x) => x.id === chatWith);
   return `<h1>Chat</h1><div class="chat"><div class="people" role="group" aria-label="Chat with">${peopleHtml()}</div>
-  <section class="card talk"><h2>${safe(e.name)}, ${safe(e.title)}</h2><div id="messages" tabindex="0" role="log" aria-label="Messages"></div>
+  <section class="card talk"><h2 class="who"><span class="gate white" id="door" aria-hidden="true"><i class="room"></i><i class="leaf"></i></span>${safe(e.name)}, ${safe(e.title)}</h2><div id="messages" tabindex="0" role="log" aria-label="Messages"></div>
   <div class="hints" role="group" aria-label="Example questions">${HINTS.map((h) => `<button data-do="hint">${safe(h)}</button>`).join('')}</div>
   <form class="send" id="send"><input id="message" aria-label="Your message" placeholder="Write a message to ${safe(e.name)}" maxlength="2000" autocomplete="off" value="${safe(drafts[chatWith] || '')}"><button class="main">Send</button></form><p class="soft small">The Sheet is public. Do not write names, phones or emails of private people.</p></section></div>`;
 }
@@ -270,6 +299,7 @@ async function openChat() {
 function drawMessages(waiting) {
   const box = $('#messages');
   if (!box) return;
+  $('#door').classList.toggle('open', Boolean(waiting)); // the door is open while the employee looks for the answer
   const list = chats[chatWith] || [];
   const seen = box.dataset.with === chatWith ? Number(box.dataset.n) : list.length; // only new messages jump in
   box.dataset.with = chatWith; box.dataset.n = list.length;
